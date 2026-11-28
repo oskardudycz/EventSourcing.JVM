@@ -108,7 +108,11 @@ dependencies {
 
 tasks.named('test') {
   useJUnitPlatform()
-  filter { excludeTestsMatching '*InBrowserTests' }
+  filter {
+    excludeTestsMatching '*InBrowserTests'
+    excludeTestsMatching '*.WorkshopComposeTests*'
+    excludeTestsMatching '*.WorkshopGradleTests*'
+  }
   jvmArgs += ["-javaagent:${configurations.mockitoAgent.asPath}", "-Xshare:off"]
   maxParallelForks = 2
   doFirst {
@@ -126,6 +130,42 @@ tasks.register('e2eTest', Test) {
   useJUnitPlatform()
   filter { includeTestsMatching '*InBrowserTests' }
   jvmArgs += ["-javaagent:${configurations.mockitoAgent.asPath}", "-Xshare:off"]
+  shouldRunAfter tasks.named('test')
+  testLogging.exceptionFormat = 'full'
+}
+
+def workshopBuses = ['kafka', 'rabbitmq']
+
+tasks.register('workshop', org.springframework.boot.gradle.tasks.run.BootRun) {
+  group = 'application'
+  description = 'Runs the workshop from the local code: starts the workshop-services Compose profile and the app. Pick the scenario with -Pscenario=<name> and the bus with -Pbus=kafka or -Pbus=rabbitmq.'
+  classpath = sourceSets.main.runtimeClasspath + configurations.developmentOnly
+  mainClass = 'io.eventdriven.ecommerce.Application'
+  def bus = providers.gradleProperty('bus').orElse('kafka')
+  def scenario = providers.gradleProperty('scenario')
+  doFirst {
+    if (!workshopBuses.contains(bus.get())) {
+      throw new GradleException("The workshop doesn't run on bus '${bus.get()}'. Allowed values: ${workshopBuses.join(', ')}")
+    }
+    environment 'SPRING_PROFILES_ACTIVE', 'workshop'
+    environment 'MESSAGING_BUS', bus.get()
+    if (scenario.isPresent()) {
+      environment 'WORKSHOP_SCENARIO', scenario.get()
+    }
+  }
+}
+
+tasks.register('workshopTest', Test) {
+  group = 'verification'
+  description = 'Starts the workshop with Docker Compose and with ./gradlew workshop, on Kafka and on RabbitMQ, and checks that the shop and the browser tools answer.'
+  testClassesDirs = sourceSets.test.output.classesDirs
+  classpath = sourceSets.test.runtimeClasspath
+  useJUnitPlatform()
+  filter {
+    includeTestsMatching '*.WorkshopComposeTests*'
+    includeTestsMatching '*.WorkshopGradleTests*'
+  }
+  testLogging.events 'passed', 'skipped', 'failed'
   shouldRunAfter tasks.named('test')
   testLogging.exceptionFormat = 'full'
 }

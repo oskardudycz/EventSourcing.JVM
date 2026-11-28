@@ -668,6 +668,8 @@ The application runs on real infrastructure by default: Kafka, KurrentDB and Pos
 
 A value outside the list stops the start and names the setting. The modules don't change with the settings: they call the same `MessageBus` and `EventStore`. The `in-memory` Spring profile sets all three to in memory (`h2` for the projections) and turns the Docker Compose support off, so the application runs with no Docker.
 
+The `workshop` Spring profile runs the application for the workshop on event-driven architecture: the PostgreSQL event store, and the `workshop-services` Docker Compose profile, which adds RabbitMQ, EventCatalog and the browser tools for the brokers and the database. The sample's `Dockerfile` builds the application's image, which runs with this profile, and an image that serves the catalog. CI publishes both to GitHub Container Registry on each push to `main`. `docker compose --profile workshop up` runs them with no JDK, and `./gradlew workshop` runs the application from the local code next to the same services. [The HOWTO](./HOWTO.md#start-it-with-docker-only) shows both.
+
 ### Testing the application
 
 #### Module tests
@@ -795,6 +797,8 @@ public void theWarehouseSendingThePackageCompletesTheOrderOnTheCustomersPageInPl
 The module tests and the in-memory purchase scenarios use the `in-memory` profile. The tests of the Kafka, RabbitMQ, KurrentDB and PostgreSQL implementations, and the purchase scenarios on Kafka and RabbitMQ, use the servers of the Docker Compose project when they run, and start them with [Testcontainers](https://testcontainers.com/) when they don't. So running them needs only Docker. A test class that starts the application on shared servers needs `@DirtiesContext` and `TestDatabases.newPostgreSQLDatabase()`, so that its projections and checkpoints don't mix with the ones of another class.
 
 In a dev container, stop the Docker Compose Kafka before you run the Kafka tests. In a dev container, Docker is the host's Docker, and the Compose Kafka advertises `localhost:9092`, which inside the container is the container itself. The tests find that Kafka and fail to reach it. Without it, they start their own Kafka.
+
+`./gradlew workshopTest` checks the workshop setup, apart from `build`. It builds the images, starts `docker compose --profile workshop up` and `./gradlew workshop`, each on Kafka and on RabbitMQ, buys through the shop, and checks that the shop and the browser tools answer. Each run uses its own Compose project and free ports, so it doesn't touch the services you run.
 
 ### Seeing what happens: traces, metrics and logs
 
