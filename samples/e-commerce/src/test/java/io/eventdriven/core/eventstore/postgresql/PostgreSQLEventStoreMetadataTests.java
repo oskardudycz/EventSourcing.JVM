@@ -19,6 +19,7 @@ public class PostgreSQLEventStoreMetadataTests extends DurableEventStoreMetadata
             serializer(),
             ProjectionsDatabase.H2.bean(SubscriptionCheckpoints.class),
             RetryBackOff.exponential(Duration.ofMillis(100)),
+            3,
             Duration.ofMillis(50));
 
     @Override

@@ -29,8 +29,8 @@ Grafana MCP (read-only). Use `search_tempo_traces` and `get_tempo_trace` for tra
 - A purchase's spans: `{ span.eventdriven.stream.name = "Order-<order id>" }`. The stream names are `ShoppingCart-<id>`, `Order-<id>`, `Payment-<id>` and `Shipment-<id>`, where `<id>` is the part after the last `:` of the URN, for example `Order-1f0c…-1` for `urn:ecommerce:order:1f0c…-1`.
 - One flow: `{ span.messaging.message.correlation_id = "<id>" }`. One message: `{ span.messaging.message.id = "<id>" }`.
 - Other span attributes: `eventdriven.command.type`, `eventdriven.stream.version.before` and `.after` (equal when a command appended nothing), `eventdriven.processor.name`, `messaging.destination.name`, `messaging.dead_lettered`, `customerId`.
-- Metrics: `eventdriven_subscription_lag_max_milliseconds` (by `eventdriven_subscription_name`), `eventdriven_event_appending_count_total` (by `eventdriven_event_type`), `messaging_dead_lettered_total`, `ecommerce_order_revenue`.
-- Logs: `{service_name="e-commerce"}`. A store subscription that fails logs "Subscription '<name>' failed; it continues from its checkpoint in <n> ms".
+- Metrics: `eventdriven_subscription_lag_max_milliseconds` and `eventdriven_subscription_failed` (1 while a subscription is failed on an event it keeps retrying; both by `eventdriven_subscription_name`), `eventdriven_event_appending_count_total` (by `eventdriven_event_type`), `messaging_dead_lettered_total`, `messaging_routing_failed` (1 while a Kafka routing consumer is failed on a message, by `messaging_consumer_group_name`), `ecommerce_order_revenue`.
+- Logs: `{service_name="e-commerce"}`. A store subscription that fails logs "Subscription '<name>' failed; it continues from its checkpoint in <n> ms", and after three failures on the same event in a row also "Subscription '<name>' is failed on the event at <checkpoint> after 3 attempts; it keeps retrying it".
 
 ### `postgres`: stored events, views and checkpoints
 

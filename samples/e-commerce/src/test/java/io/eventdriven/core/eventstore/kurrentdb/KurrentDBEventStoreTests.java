@@ -1,11 +1,11 @@
 package io.eventdriven.core.eventstore.kurrentdb;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import io.eventdriven.core.eventstore.DurableEventStoreTests;
 import io.eventdriven.core.eventstore.EventStore;
 import io.eventdriven.core.eventstore.ExpectedStreamVersion;
+import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.core.messaging.versioning.MessageSerializer;
 import io.eventdriven.core.processing.RetryBackOff;
 import io.eventdriven.core.projections.Counter;
@@ -23,7 +23,10 @@ import io.kurrent.dbclient.KurrentDBClient;
 import io.kurrent.dbclient.KurrentDBConnectionString;
 import io.kurrent.dbclient.ReadStreamOptions;
 import io.kurrent.dbclient.StreamState;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.tracing.Tracer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +39,7 @@ import org.junit.jupiter.api.Test;
 public class KurrentDBEventStoreTests extends DurableEventStoreTests {
     private final KurrentDBClient client =
             KurrentDBClient.create(KurrentDBConnectionString.parseOrThrow(TestDatabases.kurrentDBConnectionString()));
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final List<KurrentDBEventStore> stores = new ArrayList<>();
     private final KurrentDBEventStore eventStore = (KurrentDBEventStore) newStore(ProjectionsDatabase.H2);
 
@@ -45,14 +49,20 @@ public class KurrentDBEventStoreTests extends DurableEventStoreTests {
     }
 
     @Override
+    protected MeterRegistry meters() {
+        return meters;
+    }
+
+    @Override
     protected EventStore newStore(ProjectionsDatabase projections, MessageSerializer serializer) {
         var store = new KurrentDBEventStore(
                 client,
-                TestTracing.untraced(),
+                new MessageContext(Tracer.NOOP, ObservationRegistry.NOOP, meters),
                 serializer,
                 ObservationRegistry.NOOP,
                 projections.bean(SubscriptionCheckpoints.class),
-                RetryBackOff.exponential(Duration.ofMillis(100)));
+                RetryBackOff.exponential(Duration.ofMillis(100)),
+                FAILED_AFTER_ATTEMPTS);
         stores.add(store);
 
         return store;
@@ -121,7 +131,8 @@ public class KurrentDBEventStoreTests extends DurableEventStoreTests {
                 serializer(),
                 ObservationRegistry.NOOP,
                 ProjectionsDatabase.H2.bean(SubscriptionCheckpoints.class),
-                RetryBackOff.exponential(Duration.ofMillis(100)));
+                RetryBackOff.exponential(Duration.ofMillis(100)),
+                FAILED_AFTER_ATTEMPTS);
         assertThat(store.append(streamId, new CartOpened(cartId)).succeeded()).isTrue();
 
         store.close();
@@ -142,11 +153,9 @@ public class KurrentDBEventStoreTests extends DurableEventStoreTests {
                 new CounterEvent.Started(counterId),
                 new CounterEvent.Incremented(counterId));
 
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
-            var counter = assertThat(repository.findById(counterId)).get();
-
-            counter.extracting(Counter::getVersion).isEqualTo(1L);
-            counter.extracting(Counter::getCount).isEqualTo(1);
-        });
+        eventStore.whenCaughtUp();
+        var counter = assertThat(repository.findById(counterId)).get();
+        counter.extracting(Counter::getVersion).isEqualTo(1L);
+        counter.extracting(Counter::getCount).isEqualTo(1);
     }
 }

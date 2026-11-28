@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 public class DirectMessageBus implements MessageBus {
     private record Subscriber(String queue, List<Class<?>> types, Consumer<MessageEnvelope<Object>> handler) {}
@@ -76,10 +77,11 @@ public class DirectMessageBus implements MessageBus {
     }
 
     @Override
-    public void whenCaughtUp(Duration timeout) {
+    public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
         try {
             CompletableFuture.allOf(pending.toArray(CompletableFuture[]::new))
                     .get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+            return List.of();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);

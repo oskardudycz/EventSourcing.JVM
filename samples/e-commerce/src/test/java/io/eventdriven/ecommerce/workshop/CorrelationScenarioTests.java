@@ -13,9 +13,11 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 
 @TestPropertySource(properties = "workshop.scenario=correlation")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 public class CorrelationScenarioTests extends ScenarioSpecification {
     private static final Scenario.NamedCustomer ben =
             Scenarios.named("correlation").customer("Ben").orElseThrow();

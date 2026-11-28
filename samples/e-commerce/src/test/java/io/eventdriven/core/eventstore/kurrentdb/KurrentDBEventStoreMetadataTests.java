@@ -28,7 +28,8 @@ public class KurrentDBEventStoreMetadataTests extends DurableEventStoreMetadataT
             serializer(),
             ObservationRegistry.NOOP,
             ProjectionsDatabase.H2.bean(SubscriptionCheckpoints.class),
-            RetryBackOff.exponential(Duration.ofMillis(100)));
+            RetryBackOff.exponential(Duration.ofMillis(100)),
+            3);
 
     @Override
     protected EventStore eventStore() {

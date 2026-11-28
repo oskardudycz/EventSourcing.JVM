@@ -5,8 +5,6 @@ import io.github.springwolf.asyncapi.v3.model.AsyncAPI;
 import io.github.springwolf.core.asyncapi.AsyncApiCustomizer;
 import java.util.List;
 
-// AsyncAPI has nowhere to say which channel a queue reads and with which pattern: the AMQP binding
-// has no binding key, and Kafka has no such binding. So the queue's channel says it in its description.
 public class QueueBindingDescriptions implements AsyncApiCustomizer {
     private final List<MessageQueue> queues;
 

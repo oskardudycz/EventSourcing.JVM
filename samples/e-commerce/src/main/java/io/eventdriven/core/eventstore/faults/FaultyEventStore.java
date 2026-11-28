@@ -9,6 +9,7 @@ import io.eventdriven.core.processing.MessageProcessor;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 public class FaultyEventStore implements EventStore, AutoCloseable {
     private final EventStore store;
@@ -51,8 +52,8 @@ public class FaultyEventStore implements EventStore, AutoCloseable {
     }
 
     @Override
-    public void whenCaughtUp(Duration timeout) {
-        store.whenCaughtUp(timeout);
+    public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
+        return store.whenCaughtUp(timeout, which);
     }
 
     @Override

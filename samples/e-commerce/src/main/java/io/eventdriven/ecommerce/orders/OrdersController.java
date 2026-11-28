@@ -79,7 +79,13 @@ public class OrdersController {
     }
 
     @PostMapping("/{orderId}/retry-payment")
-    @Operation(operationId = "RetryOrderPayment")
+    @Operation(
+            operationId = "RetryOrderPayment",
+            responses =
+                    @ApiResponse(
+                            responseCode = "202",
+                            description =
+                                    "Accepted. The order decides whether it can start a new payment, and the order page shows the result."))
     public ResponseEntity<Void> retryPayment(@PathVariable UUID customerId, @PathVariable String orderId) {
         orders.retryOrderPayment(
                 new RetryOrderPayment(statusOf(customerId, orderId).getOrderId()));

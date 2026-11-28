@@ -41,7 +41,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
+@DirtiesContext
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
@@ -49,7 +49,7 @@ import org.springframework.test.context.DynamicPropertySource;
             "eventstore.type=postgresql",
             "projections.database=postgresql",
             "management.otlp.metrics.export.enabled=true",
-            "management.otlp.metrics.export.step=5s"
+            "management.otlp.metrics.export.step=1s"
         })
 @AutoConfigureTracing
 @AutoConfigureMetrics
@@ -127,8 +127,8 @@ public abstract class ScenarioSpecification extends ApiE2ESpecification {
         }
     }
 
-    protected static TestStep[] withoutCatchingUp(TestStep[] steps) {
-        return Arrays.stream(steps).map(ApiE2ESpecification::withoutCatchingUp).toArray(TestStep[]::new);
+    protected static TestStep[] waitingOnlyFor(TestStep[] steps, String... names) {
+        return Arrays.stream(steps).map(step -> waitingOnlyFor(step, names)).toArray(TestStep[]::new);
     }
 
     protected static Purchase purchaseOf(Scenario.NamedCustomer customer) {

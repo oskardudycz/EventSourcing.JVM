@@ -35,6 +35,8 @@ public final class TestKafka {
                 MessageFailureStrategy.retryUnlessUnreadable(),
                 RetryBackOff.exponential(RETRY_INTERVAL),
                 meters,
-                deadLetterTemplate);
+                deadLetterTemplate,
+                RETRY_INTERVAL,
+                3);
     }
 }

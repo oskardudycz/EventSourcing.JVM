@@ -45,6 +45,7 @@ public class SubscriptionFaultsTests {
             TestMessages.serializerTrustingPackageOf(CounterEvent.class),
             checkpoints,
             RetryBackOff.exponential(Duration.ofMillis(100)),
+            3,
             Duration.ofMillis(50));
     private final SubscriptionFaults faults = new SubscriptionFaults();
     private final EventStore store = new FaultyEventStore(postgreSQL, faults, tracing.messageContext());
@@ -70,9 +71,8 @@ public class SubscriptionFaultsTests {
         startCounterAs(customer, customersCounter);
         startCounterAs(otherCustomer, otherCustomersCounter);
 
-        await().atMost(Duration.ofSeconds(10))
-                .untilAsserted(
-                        () -> assertThat(counters.findById(customersCounter)).isPresent());
+        store.whenCaughtUp();
+        assertThat(counters.findById(customersCounter)).isPresent();
         assertThat(deliveriesOf(customersCounter)).isEqualTo(2);
         assertThat(deliveriesOf(otherCustomersCounter)).isEqualTo(1);
         assertThat(counters.findById(otherCustomersCounter)).isPresent();

@@ -3,6 +3,7 @@ package io.eventdriven.core.eventstore;
 import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.core.messaging.MessageEnvelope;
 import io.eventdriven.core.messaging.MessageMetadata;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,6 +25,7 @@ public final class EventStoreObservations {
     private static final List<String> READ_STATUSES = List.of("success", "failure");
     private static final List<String> APPEND_STATUSES = List.of("success", "conflict", "failure");
     private static final String SUBSCRIPTION_LAG = "eventdriven.subscription.lag";
+    private static final String SUBSCRIPTION_FAILED = "eventdriven.subscription.failed";
     private static final String SUBSCRIPTION_NAME = "eventdriven.subscription.name";
     private static final String EVENT_TYPE = "eventdriven.event.type";
     private static final String APPEND_BATCH_SIZE = "eventdriven.eventstore.append.batch_size";
@@ -110,10 +112,16 @@ public final class EventStoreObservations {
         lagOf(context, subscription);
     }
 
-    /** Records how long after its append the event reached the subscription. */
     public static void delivered(MessageContext context, String subscription, MessageMetadata metadata) {
         var lag = Duration.between(metadata.stream().appendedAt(), Instant.now());
         lagOf(context, subscription).record(lag.isNegative() ? Duration.ZERO : lag);
+    }
+
+    static void failedState(MessageContext context, SubscriptionProgress progress) {
+        Gauge.builder(SUBSCRIPTION_FAILED, progress, each -> each.failure().isPresent() ? 1 : 0)
+                .description("1 while a subscription is failed on an event it keeps retrying, 0 otherwise")
+                .tag(SUBSCRIPTION_NAME, progress.name())
+                .register(context.meters());
     }
 
     // Registers every status at zero, so that Prometheus sees the first conflict or failure as an increase.

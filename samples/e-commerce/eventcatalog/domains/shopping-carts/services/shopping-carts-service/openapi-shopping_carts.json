@@ -127,8 +127,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK",
+          "202": {
+            "description": "Accepted. The orders module places the order, and the Location header points to its status.",
             "content": {
               "*/*": {
                 "schema": {

@@ -11,7 +11,6 @@ on:
     paths:
       - "samples/e-commerce/**"
 
-# One run per branch at a time, so the images published as `latest` come from the newest push
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false

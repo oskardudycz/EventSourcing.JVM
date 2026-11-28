@@ -15,17 +15,26 @@ import io.eventdriven.core.messaging.MessageRoutes;
 import io.eventdriven.core.messaging.faults.MessageFaults.Delay;
 import io.eventdriven.core.messaging.faults.MessageFaults.DeliverTwice;
 import io.eventdriven.core.messaging.faults.MessageFaults.FailEveryPublish;
+import io.eventdriven.core.messaging.faults.MessageFaults.Fault;
 import io.eventdriven.core.messaging.faults.MessageFaults.MessageMatch;
+import io.eventdriven.core.messaging.faults.MessageFaults.RemoveTraceContext;
 import io.eventdriven.testing.time.MovableClock;
 import java.io.UncheckedIOException;
 import java.net.ConnectException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -103,6 +112,47 @@ public abstract class MessageFaultsTests {
         assertThat(handled).hasSize(2);
         assertThat(handled.getFirst().metadata().messageId())
                 .isEqualTo(handled.getLast().metadata().messageId());
+    }
+
+    @ParameterizedTest
+    @MethodSource("faultsOnOneMessage")
+    public void aFaultOnOneMessageOfABatchKeepsEveryMessagesId(Function<MessageMatch, Fault> fault) {
+        var handledMessageId = UUID.randomUUID().toString();
+        List<Object> batch =
+                List.of(new OrderPlaced("order-1"), new OrderCanceled("order-1"), new OrderPlaced("order-2"));
+        var hitting = fault.apply(MessageMatch.of(OrderCanceled.class, customer));
+
+        faults.switchOn(hitting);
+        publishWhileHandling(handledMessageId, batch);
+        var idsWithTheFault = messageIdsOfHandled();
+        handled.clear();
+        faults.switchOff(hitting);
+        publishWhileHandling(handledMessageId, batch);
+
+        assertThat(idsWithTheFault).isEqualTo(messageIdsOfHandled());
+        assertThat(idsWithTheFault.values()).doesNotHaveDuplicates();
+    }
+
+    static Stream<Named<Function<MessageMatch, Fault>>> faultsOnOneMessage() {
+        return Stream.of(
+                Named.<Function<MessageMatch, Fault>>of("DeliverTwice", DeliverTwice::new),
+                Named.<Function<MessageMatch, Fault>>of("RemoveTraceContext", RemoveTraceContext::new));
+    }
+
+    private void publishWhileHandling(String handledMessageId, List<Object> messages) {
+        try (var _ = messageContext.handling(handledMessageId, UUID.randomUUID().toString());
+                var _ = messageContext.forCustomer(customer)) {
+            bus.publish(messages);
+        }
+        bus.whenCaughtUp();
+    }
+
+    private Map<Object, String> messageIdsOfHandled() {
+        return handled.stream()
+                .collect(Collectors.toMap(
+                        MessageEnvelope::message,
+                        envelope -> envelope.metadata().messageId(),
+                        (first, second) -> first.equals(second) ? first : first + " and " + second));
     }
 
     @Test

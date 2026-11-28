@@ -48,7 +48,7 @@ final class RunningWorkshop {
 
     void awaitAnswering(String url) {
         await().atMost(STARTUP)
-                .pollInterval(Duration.ofSeconds(2))
+                .pollInterval(Duration.ofMillis(50))
                 .ignoreExceptions()
                 .untilAsserted(() -> assertThat(get(url).statusCode())
                         .as("status of %s", url)

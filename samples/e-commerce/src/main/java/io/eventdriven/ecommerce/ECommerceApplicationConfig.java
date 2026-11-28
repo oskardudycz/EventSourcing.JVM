@@ -135,13 +135,16 @@ public class ECommerceApplicationConfig {
             @Value("${eventstore.postgresql.url}") String postgreSQLUrl,
             @Value("${eventstore.postgresql.username}") String postgreSQLUsername,
             @Value("${eventstore.postgresql.password}") String postgreSQLPassword,
+            @Value("${eventstore.subscriptions.retry.initial-interval}") Duration subscriptionRetryInterval,
+            @Value("${eventstore.subscriptions.failed-after-attempts}") int failedAfterAttempts,
+            @Value("${eventstore.postgresql.poll-interval}") Duration postgreSQLPollInterval,
             MessageContext messageContext,
             MessageSerializer serializer,
             ObjectProvider<ObservationRegistry> observations,
             SubscriptionCheckpoints checkpoints,
             SubscriptionFaults faults) {
         var store = switch (type) {
-            case "in-memory" -> new InMemoryEventStore(messageContext, serializer);
+            case "in-memory" -> new InMemoryEventStore(messageContext, serializer, failedAfterAttempts);
             case "kurrentdb" ->
                 KurrentDBEventStore.connectingTo(
                         kurrentDBConnectionString,
@@ -149,7 +152,8 @@ public class ECommerceApplicationConfig {
                         serializer,
                         observations.getObject(),
                         checkpoints,
-                        RetryBackOff.exponential(Duration.ofSeconds(1)));
+                        RetryBackOff.exponential(subscriptionRetryInterval),
+                        failedAfterAttempts);
             case "postgresql" ->
                 PostgreSQLEventStore.connectingTo(
                         postgreSQLUrl,
@@ -158,8 +162,9 @@ public class ECommerceApplicationConfig {
                         messageContext,
                         serializer,
                         checkpoints,
-                        RetryBackOff.exponential(Duration.ofSeconds(1)),
-                        Duration.ofMillis(100));
+                        RetryBackOff.exponential(subscriptionRetryInterval),
+                        failedAfterAttempts,
+                        postgreSQLPollInterval);
             default -> throw Settings.unknownValue("eventstore.type", type, "in-memory", "kurrentdb", "postgresql");
         };
 
@@ -174,6 +179,23 @@ public class ECommerceApplicationConfig {
         var template = new KafkaTemplate<>(KafkaMessageBus.producerFactory(kafkaBootstrapServers, kafkaPublishTimeout));
         template.setObservationEnabled(true);
         return template;
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "messaging.bus", havingValue = "kafka")
+    KafkaMessageBus.FailureHandling kafkaFailureHandling(
+            @Value("${messaging.retry.initial-interval}") Duration retryInitialInterval,
+            @Value("${messaging.routing.retry-interval}") Duration routingRetryInterval,
+            @Value("${messaging.routing.failed-after-attempts}") int routingFailedAfterAttempts,
+            MeterRegistry meters,
+            KafkaTemplate<String, byte[]> deadLetterKafkaTemplate) {
+        return new KafkaMessageBus.FailureHandling(
+                MessageFailureStrategy.retryUnlessUnreadable(),
+                RetryBackOff.exponential(retryInitialInterval),
+                meters,
+                deadLetterKafkaTemplate,
+                routingRetryInterval,
+                routingFailedAfterAttempts);
     }
 
     @Bean
@@ -192,7 +214,7 @@ public class ECommerceApplicationConfig {
             MessageSerializer serializer,
             ObjectProvider<ObservationRegistry> observations,
             ObjectProvider<MeterRegistry> meters,
-            ObjectProvider<KafkaTemplate<String, byte[]>> deadLetterTemplate,
+            ObjectProvider<KafkaMessageBus.FailureHandling> kafkaFailureHandling,
             List<MessageRoutes> routes,
             List<MessageChannel> channels,
             List<MessageQueue> queues,
@@ -206,11 +228,7 @@ public class ECommerceApplicationConfig {
                         observations.getObject(),
                         serializer,
                         kafkaPublishTimeout,
-                        new KafkaMessageBus.FailureHandling(
-                                MessageFailureStrategy.retryUnlessUnreadable(),
-                                RetryBackOff.exponential(retryInitialInterval),
-                                meters.getObject(),
-                                deadLetterTemplate.getObject()),
+                        kafkaFailureHandling.getObject(),
                         routes,
                         channels,
                         queues);

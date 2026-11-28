@@ -14,6 +14,7 @@ import io.eventdriven.ecommerce.shipments.ShipmentCommand.ReserveStock;
 import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
 import io.eventdriven.testing.TestDatabases;
 import io.eventdriven.testing.grafana.GrafanaApi;
+import io.eventdriven.testing.logging.CapturedLogs;
 import io.eventdriven.testing.messaging.kafka.KafkaTopics;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import java.nio.charset.StandardCharsets;
@@ -22,17 +23,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.logging.log4j.Level;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.core.LogEvent;
-import org.apache.logging.log4j.core.LoggerContext;
-import org.apache.logging.log4j.core.appender.AbstractAppender;
-import org.apache.logging.log4j.core.config.LoggerConfig;
-import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
@@ -45,9 +37,9 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
     private static final Scenario.NamedCustomer finn = scenario.customer("Finn").orElseThrow();
     private static final String subscriptionLogger = "io.eventdriven.core.eventstore.postgresql.PostgreSQLSubscription";
     private static final GrafanaApi grafanaApi = new GrafanaApi(grafana);
-    private static final Duration export = Duration.ofSeconds(5);
+    private static final Duration export = Duration.ofSeconds(1);
     private static final Duration lagLimit = Duration.ofSeconds(5);
-    private static final Duration lagHeldFor = Duration.ofMinutes(1);
+    private static final Duration lagHeldFor = TestDatabases.VIEWS_FALLING_BEHIND_HELD_FOR;
     private static final Duration evaluationInterval = Duration.ofSeconds(10);
     private static final Duration margin = Duration.ofSeconds(20);
     private static final Duration viewsFallingBehindFires =
@@ -68,7 +60,7 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
             given(dansPurchase.waitingForThePayment())
                     .when(payOnTheCheckoutPage(dansPurchase.paymentId(), card))
                     .then(
-                            outcome -> assertThat(logs.messages)
+                            outcome -> assertThat(logs.messages())
                                     .anySatisfy(
                                             message -> assertThat(message)
                                                     .startsWith(
@@ -97,10 +89,11 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
 
         given(
                         scenario(waitingPurchase.waitingForThePayment(), switchFault("broker-unreachable", true)),
-                        withoutCatchingUp(purchaseDuringTheOutage.cartWithTwoProducts()))
-                .when(withoutCatchingUp(purchaseDuringTheOutage.checkOut()))
+                        purchaseDuringTheOutage.cartWithTwoProducts())
+                .when(purchaseDuringTheOutage.checkOut())
                 .then(
                         expectResponse(ACCEPTED),
+                        expectFailed("shopping-carts-external"),
                         outcome -> checkpointsBefore.set(forwarderCheckpoints()),
                         outcome -> assertThat(eventsOf(purchaseDuringTheOutage, "ShoppingCartCheckedOut"))
                                 .hasSize(1),
@@ -112,8 +105,8 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
                         outcome -> assertThat(eventsOf(purchaseDuringTheOutage, "OrderPlaced"))
                                 .isEmpty());
 
-        given().when(withoutCatchingUp(attempt(payOnTheCheckoutPage(waitingPurchase.paymentId(), card))))
-                .then(expectResponse(INTERNAL_SERVER_ERROR));
+        given().when(attempt(payOnTheCheckoutPage(waitingPurchase.paymentId(), card)))
+                .then(expectResponse(INTERNAL_SERVER_ERROR), expectFailed("shopping-carts-external"));
 
         given().when(switchFault("broker-unreachable", false))
                 .then(
@@ -161,16 +154,15 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
         var laterPurchase = anotherCustomersPurchase();
         var orderStatuses = Map.of("eventdriven_subscription_name", "order-statuses");
 
-        var finnPaysWhileTheFaultIsOn = scenario(
-                scenario(
-                        new TestStep[] {switchFault("finn-order-status-write-fails", true)},
-                        finnsPurchase.waitingForThePayment()),
-                withoutCatchingUp(payOnTheCheckoutPage(finnsPurchase.paymentId(), card)));
+        given(new TestStep[] {switchFault("finn-order-status-write-fails", true)}, finnsPurchase.waitingForThePayment())
+                .when(payOnTheCheckoutPage(finnsPurchase.paymentId(), card))
+                .then(expectFailed("order-statuses"));
 
-        given(finnPaysWhileTheFaultIsOn, withoutCatchingUp(laterPurchase.checkedOut()))
-                .when(withoutCatchingUp(attempt(getOrderStatus(laterPurchase.customerId(), laterPurchase.orderId()))))
+        given(waitingOnlyFor(laterPurchase.checkedOut(), "shopping-carts-external", "orders-shopping_carts-external"))
+                .when(attempt(getOrderStatus(laterPurchase.customerId(), laterPurchase.orderId())))
                 .then(
                         expectResponse(SERVICE_UNAVAILABLE),
+                        expectFailed("order-statuses"),
                         grafanaApi.expectAlertFiring("Views falling behind", orderStatuses, viewsFallingBehindFires),
                         outcome -> assertThat(firstEventAfterTheCheckpointOf("order-statuses"))
                                 .containsEntry(
@@ -185,33 +177,6 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
                         outcome -> assertThat(progressOf(finnsPurchase)).isEqualTo("Processing"),
                         grafanaApi.expectAlertResolved(
                                 "Views falling behind", orderStatuses, viewsFallingBehindResolves));
-    }
-
-    private static final class CapturedLogs implements AutoCloseable {
-        private final List<String> messages = new CopyOnWriteArrayList<>();
-        private final LoggerConfig loggerConfig;
-        private final AbstractAppender appender;
-
-        CapturedLogs(String loggerName) {
-            loggerConfig = ((LoggerContext) LogManager.getContext(false))
-                    .getConfiguration()
-                    .getLoggerConfig(loggerName);
-            appender = new AbstractAppender("capture-" + UUID.randomUUID(), null, null, true, Property.EMPTY_ARRAY) {
-                @Override
-                public void append(LogEvent event) {
-                    if (event.getLoggerName().equals(loggerName))
-                        messages.add(event.getMessage().getFormattedMessage());
-                }
-            };
-            appender.start();
-            loggerConfig.addAppender(appender, Level.ALL, null);
-        }
-
-        @Override
-        public void close() {
-            loggerConfig.removeAppender(appender.getName());
-            appender.stop();
-        }
     }
 
     private Map<String, Long> forwarderCheckpoints() {

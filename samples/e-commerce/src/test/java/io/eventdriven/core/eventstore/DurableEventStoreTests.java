@@ -202,6 +202,24 @@ public abstract class DurableEventStoreTests extends EventStoreTests {
     }
 
     @Test
+    public void aFailedSubscriptionsCheckpointStaysBeforeTheEvent() {
+        var name = subscriptionName();
+        var store = newStore(ProjectionsDatabase.H2);
+        store.subscribe(name, List.of(ItemAdded.class), envelope -> {
+            if (envelope.message().equals(new ItemAdded(cartId, "hoodie")))
+                throw new IllegalStateException("projection is down");
+        });
+        var handled = store.append(streamId, new ItemAdded(cartId, "t-shirt"));
+        var failing = store.append(streamId, ExpectedStreamVersion.any(), new ItemAdded(cartId, "hoodie"));
+
+        assertThat(store.whenCaughtUp(Duration.ofSeconds(30), name::equals)).hasSize(1);
+        assertThat(ProjectionsDatabase.H2.bean(SubscriptionCheckpoints.class).lastProcessed(name))
+                .hasValueSatisfying(checkpoint -> assertThat(checkpoint)
+                        .isGreaterThanOrEqualTo(lastEventOf(handled))
+                        .isLessThan(lastEventOf(failing)));
+    }
+
+    @Test
     public void closingAStoreReturnsOnlyAfterItsSubscriptionStopped() {
         var store = newStore(ProjectionsDatabase.H2);
         var attempts = new AtomicInteger();

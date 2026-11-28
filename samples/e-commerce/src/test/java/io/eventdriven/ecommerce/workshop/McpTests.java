@@ -93,7 +93,7 @@ public class McpTests {
 
         static McpSyncClient connected(Agent agent, String server) {
             var client = await().atMost(Duration.ofMinutes(3))
-                    .pollInterval(Duration.ofSeconds(2))
+                    .pollInterval(Duration.ofMillis(50))
                     .ignoreExceptions()
                     .until(() -> connect(serversOf(agent).get(server), ports), connected -> true);
             if (server.equals("rabbitmq"))
@@ -217,7 +217,7 @@ public class McpTests {
 
         protected static void eventually(Runnable check) {
             await().atMost(Duration.ofMinutes(2))
-                    .pollInterval(Duration.ofSeconds(2))
+                    .pollInterval(Duration.ofMillis(50))
                     .ignoreExceptions()
                     .untilAsserted(check::run);
         }
@@ -521,9 +521,8 @@ public class McpTests {
             given(scenario(
                             new TestStep[] {switchFault("finn-order-status-write-fails", true)},
                             finnsPurchase.waitingForThePayment()))
-                    .when(withoutCatchingUp(
-                            payOnTheCheckoutPage(finnsPurchase.paymentId(), ScenarioSpecification.card)))
-                    .then(outcome -> {
+                    .when(payOnTheCheckoutPage(finnsPurchase.paymentId(), ScenarioSpecification.card))
+                    .then(expectFailed("order-statuses"), outcome -> {
                         eventually(() -> assertThat(sql("""
                                         select m.stream_id, m.message_type
                                         from messages m join processor_checkpoints c on c.processor_id = 'order-statuses'
@@ -551,11 +550,9 @@ public class McpTests {
             var checkpointDuring = new long[1];
             var headDuring = new long[1];
 
-            given(
-                            new TestStep[] {switchFault("broker-unreachable", true)},
-                            ScenarioSpecification.withoutCatchingUp(purchase.cartWithTwoProducts()))
-                    .when(withoutCatchingUp(purchase.checkOut()))
-                    .then(outcome -> {
+            given(new TestStep[] {switchFault("broker-unreachable", true)}, purchase.cartWithTwoProducts())
+                    .when(purchase.checkOut())
+                    .then(expectFailed("shopping-carts-external"), outcome -> {
                         var during = sql(checkpointAndHead);
                         checkpointDuring[0] = numberOf(during, "checkpoint");
                         headDuring[0] = numberOf(during, "head");
@@ -564,9 +561,9 @@ public class McpTests {
                                 .isLessThan(headDuring[0]);
                     });
 
-            given(ScenarioSpecification.withoutCatchingUp(anotherPurchase.cartWithTwoProducts()))
-                    .when(withoutCatchingUp(anotherPurchase.checkOut()))
-                    .then(outcome -> {
+            given(ScenarioSpecification.waitingOnlyFor(anotherPurchase.cartWithTwoProducts(), "carts"))
+                    .when(anotherPurchase.checkOut())
+                    .then(expectFailed("shopping-carts-external"), outcome -> {
                         var later = sql(checkpointAndHead);
                         assertThat(numberOf(later, "checkpoint")).as(later).isEqualTo(checkpointDuring[0]);
                         assertThat(numberOf(later, "head")).as(later).isGreaterThan(headDuring[0]);

@@ -6,6 +6,7 @@ import io.eventdriven.core.eventstore.Checkpoint;
 import io.eventdriven.core.eventstore.EventStore;
 import io.eventdriven.core.eventstore.EventStoreTests;
 import io.eventdriven.core.eventstore.ExpectedStreamVersion;
+import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.core.messaging.MessageEnvelope;
 import io.eventdriven.core.messaging.MessageMetadata;
 import io.eventdriven.core.messaging.UnreadableMessageException;
@@ -13,6 +14,10 @@ import io.eventdriven.core.messaging.versioning.MessageMapping;
 import io.eventdriven.core.messaging.versioning.MessageSerializer;
 import io.eventdriven.testing.messaging.TestMessages;
 import io.eventdriven.testing.tracing.TestTracing;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.tracing.Tracer;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -27,12 +32,19 @@ public class InMemoryEventStoreTests extends EventStoreTests {
                 .toList());
     }
 
-    private final InMemoryEventStore eventStore = new InMemoryEventStore(TestTracing.untraced(), serializer());
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    private final InMemoryEventStore eventStore = new InMemoryEventStore(
+            new MessageContext(Tracer.NOOP, ObservationRegistry.NOOP, meters), serializer(), FAILED_AFTER_ATTEMPTS);
     private final ArrayList<String> log = new ArrayList<>();
 
     @Override
     protected EventStore eventStore() {
         return eventStore;
+    }
+
+    @Override
+    protected MeterRegistry meters() {
+        return meters;
     }
 
     @Test

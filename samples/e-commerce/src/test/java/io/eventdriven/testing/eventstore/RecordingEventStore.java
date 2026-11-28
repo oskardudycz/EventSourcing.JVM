@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Keeps every event that the application appended, read back with the metadata that the store gave it, so a test can
@@ -52,8 +53,8 @@ public class RecordingEventStore implements EventStore, AutoCloseable {
     }
 
     @Override
-    public void whenCaughtUp(Duration timeout) {
-        store.whenCaughtUp(timeout);
+    public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
+        return store.whenCaughtUp(timeout, which);
     }
 
     @Override

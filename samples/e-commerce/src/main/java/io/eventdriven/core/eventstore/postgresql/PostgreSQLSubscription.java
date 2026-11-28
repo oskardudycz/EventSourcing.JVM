@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.backoff.BackOff;
@@ -56,7 +57,8 @@ final class PostgreSQLSubscription {
             MessageContext context,
             MessageSerializer serializer,
             SubscriptionCheckpoints checkpoints,
-            BackOff backOff) {
+            BackOff backOff,
+            int failedAfterAttempts) {
         this.dataSource = dataSource;
         this.name = name;
         this.typeNames = types.stream()
@@ -67,7 +69,7 @@ final class PostgreSQLSubscription {
         this.serializer = serializer;
         this.checkpoints = checkpoints;
         this.backOff = backOff;
-        this.progress = new SubscriptionProgress(name);
+        this.progress = new SubscriptionProgress(context, name, failedAfterAttempts);
         this.backOffExecution = backOff.start();
     }
 
@@ -82,6 +84,7 @@ final class PostgreSQLSubscription {
     void poll() {
         if (closed || Instant.now().isBefore(retryAt)) return;
 
+        Checkpoint handling = null;
         try {
             if (cursor == null) cursor = lastProcessed();
 
@@ -93,8 +96,10 @@ final class PostgreSQLSubscription {
                     if (closed) return;
 
                     if (typeNames.contains(message.type())) {
+                        handling = message.checkpoint();
                         handle(PostgreSQLEventStore.eventOf(message, serializer));
                         progress.handled(message.checkpoint());
+                        handling = null;
                         resetBackOff();
                     }
 
@@ -102,7 +107,7 @@ final class PostgreSQLSubscription {
                 }
             } while (batch.size() == BATCH_SIZE);
         } catch (SQLException | RuntimeException e) {
-            fail(e);
+            fail(handling, e);
         }
     }
 
@@ -142,13 +147,14 @@ final class PostgreSQLSubscription {
         }
     }
 
-    private void fail(Exception cause) {
+    private void fail(@Nullable Checkpoint handling, Exception cause) {
         cursor = null;
         if (closed) return;
 
         var delay = nextDelay();
         retryAt = Instant.now().plusMillis(delay);
         logger.error("Subscription '{}' failed; it continues from its checkpoint in {} ms", name, delay, cause);
+        if (handling != null) progress.failed(handling, cause);
     }
 
     private long nextDelay() {

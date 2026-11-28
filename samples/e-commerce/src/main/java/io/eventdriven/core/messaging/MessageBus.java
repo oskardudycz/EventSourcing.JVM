@@ -1,9 +1,11 @@
 package io.eventdriven.core.messaging;
 
+import io.eventdriven.core.processing.CatchingUp;
 import io.eventdriven.core.processing.MessageProcessor;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Delivers messages from publishers to subscribers, through channels and queues.
@@ -22,7 +24,7 @@ import java.util.function.Consumer;
  * message's type then handle it. The bus doesn't check that a command has exactly one subscriber;
  * that's up to how the application wires it.
  */
-public interface MessageBus {
+public interface MessageBus extends CatchingUp {
     /**
      * Publishes messages (commands or events). Middleware sees each message first, with the ids it is sent with,
      * then every queue that the message's channel and key reach.
@@ -54,12 +56,10 @@ public interface MessageBus {
     void use(Consumer<MessageEnvelope<Object>> middleware);
 
     /**
-     * Waits until the queues this bus consumes have handled or dead-lettered every message published before the call.
-     * A bus that isn't running handles nothing, so it returns at once. Fails when the wait takes longer than the timeout.
+     * Waits until each selected queue this bus consumes has handled or dead-lettered every message published before the
+     * call, or failed again during the wait on a message it is failed on. Returns the failed ones. A bus that isn't
+     * running handles nothing, so it returns at once. Fails when the wait takes longer than the timeout.
      */
-    void whenCaughtUp(Duration timeout);
-
-    default void whenCaughtUp() {
-        whenCaughtUp(Duration.ofSeconds(30));
-    }
+    @Override
+    List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which);
 }

@@ -1,25 +1,99 @@
 package io.eventdriven.core.eventstore;
 
+import io.eventdriven.core.messaging.MessageContext;
+import io.eventdriven.core.processing.CatchingUp.Failed;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class SubscriptionProgress implements Subscription {
-    private final String name;
-    private final Lock lock = new ReentrantLock();
-    private final Condition advanced = lock.newCondition();
-    private Checkpoint handled;
+    private static final Logger logger = LoggerFactory.getLogger(SubscriptionProgress.class);
 
-    public SubscriptionProgress(String name) {
+    private final String name;
+    private final int failedAfterAttempts;
+    private final Lock lock = new ReentrantLock();
+    private final Condition changed = lock.newCondition();
+    private @Nullable Checkpoint handled;
+    private @Nullable Checkpoint failing;
+    private int attempts;
+    private long failures;
+    private @Nullable Failed failed;
+
+    public SubscriptionProgress(MessageContext context, String name, int failedAfterAttempts) {
+        if (failedAfterAttempts < 1)
+            throw new IllegalArgumentException(
+                    "Subscription '%s' needs at least one attempt before it is failed".formatted(name));
+
         this.name = name;
+        this.failedAfterAttempts = failedAfterAttempts;
+        EventStoreObservations.failedState(context, this);
+    }
+
+    public String name() {
+        return name;
     }
 
     public void handled(Checkpoint checkpoint) {
         lock.lock();
         try {
             if (handled == null || checkpoint.compareTo(handled) > 0) handled = checkpoint;
-            advanced.signalAll();
+            if (failing != null && checkpoint.compareTo(failing) >= 0) recovered();
+            changed.signalAll();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void failed(Checkpoint checkpoint, Throwable cause) {
+        lock.lock();
+        try {
+            attempts = checkpoint.equals(failing) ? attempts + 1 : 1;
+            failing = checkpoint;
+            failures++;
+            changed.signalAll();
+
+            if (attempts < failedAfterAttempts) return;
+
+            if (failed == null)
+                logger.error(
+                        "Subscription '{}' is failed on the event at {} after {} attempts; it keeps retrying it",
+                        name,
+                        checkpoint,
+                        attempts,
+                        cause);
+            failed = new Failed(name, checkpoint.toString(), cause);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public Optional<Failed> failure() {
+        lock.lock();
+        try {
+            return Optional.ofNullable(failed);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    long failures() {
+        lock.lock();
+        try {
+            return failures;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public boolean isRetrying() {
+        lock.lock();
+        try {
+            return failing != null && failed == null;
         } finally {
             lock.unlock();
         }
@@ -27,17 +101,26 @@ public final class SubscriptionProgress implements Subscription {
 
     @Override
     public void whenProcessed(Checkpoint checkpoint, Duration timeout) {
+        whenProcessedOrFailed(checkpoint, timeout, failures()).ifPresent(failure -> {
+            throw new IllegalStateException(failure.toString(), failure.cause());
+        });
+    }
+
+    Optional<Failed> whenProcessedOrFailed(Checkpoint checkpoint, Duration timeout, long failuresBefore) {
         var remaining = timeout.toNanos();
 
         lock.lock();
         try {
             while (handled == null || handled.compareTo(checkpoint) < 0) {
+                if (failed != null && failures > failuresBefore) return Optional.of(failed);
+
                 if (remaining <= 0)
                     throw new IllegalStateException(
                             "Subscription '%s' didn't handle the event at %s in time".formatted(name, checkpoint));
 
-                remaining = advanced.awaitNanos(remaining);
+                remaining = changed.awaitNanos(remaining);
             }
+            return Optional.empty();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(
@@ -47,5 +130,14 @@ public final class SubscriptionProgress implements Subscription {
         } finally {
             lock.unlock();
         }
+    }
+
+    private void recovered() {
+        if (failed != null)
+            logger.info("Subscription '{}' handled the event at {} and is no longer failed", name, failing);
+
+        failing = null;
+        attempts = 0;
+        failed = null;
     }
 }

@@ -236,7 +236,7 @@ public final class GrafanaApi {
     /** An alert of the rule with this title and these labels fires within the time. */
     public Expectation expectAlertFiring(String title, Map<String, String> labels, Duration within) {
         return outcome -> await().atMost(within)
-                .pollInterval(Duration.ofSeconds(1))
+                .pollInterval(Duration.ofMillis(50))
                 .untilAsserted(() -> assertThat(alertStatesOf(title, labels))
                         .as("States of the alerts of %s with %s", title, labels)
                         .anyMatch(GrafanaApi::isFiring));
@@ -245,7 +245,7 @@ public final class GrafanaApi {
     /** No alert of the rule with this title and these labels fires any more within the time. */
     public Expectation expectAlertResolved(String title, Map<String, String> labels, Duration within) {
         return outcome -> await().atMost(within)
-                .pollInterval(Duration.ofSeconds(1))
+                .pollInterval(Duration.ofMillis(50))
                 .untilAsserted(() -> assertThat(alertStatesOf(title, labels))
                         .as("States of the alerts of %s with %s", title, labels)
                         .noneMatch(GrafanaApi::isFiring));

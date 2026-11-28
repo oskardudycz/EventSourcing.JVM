@@ -327,13 +327,15 @@ test('a channel page shows its address and the protocols that carry it', async (
   await expect(content).toContainText('amqp');
 });
 
-test('the cancel endpoint page shows that it answers 202 Accepted', async ({ page }) => {
-  await page.goto('/docs/commands/CancelOrder/1.0.0');
+for (const command of ['CancelOrder', 'RetryOrderPayment', 'CheckOutShoppingCart']) {
+  test(`the ${command} endpoint page shows that it answers 202 Accepted`, async ({ page }) => {
+    await page.goto(`/docs/commands/${command}/1.0.0`);
 
-  const content = page.locator('main').first();
-  await expect(content).toContainText('202 Accepted');
-  await expect(content).not.toContainText('200 OK');
-});
+    const content = page.locator('main').first();
+    await expect(content).toContainText('202 Accepted');
+    await expect(content).not.toContainText('200 OK');
+  });
+}
 
 for (const [queue, binding] of Object.entries({
   'orders-payments-responses': 'Bound to payments-responses with ecommerce.order.*',

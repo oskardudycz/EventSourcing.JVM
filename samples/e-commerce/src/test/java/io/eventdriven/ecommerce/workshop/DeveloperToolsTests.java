@@ -29,7 +29,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 
-/** The Developer tools page, where the trainer and attendees switch the faults of the running scenario. */
 public class DeveloperToolsTests {
     @ActiveProfiles("in-memory")
     @SpringBootTest(

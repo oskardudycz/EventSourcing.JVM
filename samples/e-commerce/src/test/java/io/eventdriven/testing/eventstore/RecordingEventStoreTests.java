@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
@@ -67,8 +68,8 @@ public class RecordingEventStoreTests {
         }
 
         @Override
-        public void whenCaughtUp(Duration timeout) {
-            store.whenCaughtUp(timeout);
+        public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
+            return store.whenCaughtUp(timeout, which);
         }
 
         private AppendResult confirmingAfter(String streamId, AppendResult result, Object[] events) {

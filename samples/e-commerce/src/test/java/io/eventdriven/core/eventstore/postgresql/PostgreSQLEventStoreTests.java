@@ -15,6 +15,7 @@ import io.eventdriven.core.processing.RetryBackOff;
 import io.eventdriven.core.subscriptions.SubscriptionCheckpoints;
 import io.eventdriven.testing.projections.ProjectionsDatabase;
 import io.eventdriven.testing.tracing.TestTracing;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -41,6 +42,11 @@ public class PostgreSQLEventStoreTests extends DurableEventStoreTests {
     @Override
     protected EventStore eventStore() {
         return eventStore;
+    }
+
+    @Override
+    protected MeterRegistry meters() {
+        return tracing.meters();
     }
 
     @Override
@@ -278,6 +284,7 @@ public class PostgreSQLEventStoreTests extends DurableEventStoreTests {
                 serializer,
                 projections.bean(SubscriptionCheckpoints.class),
                 RetryBackOff.exponential(Duration.ofMillis(100)),
+                FAILED_AFTER_ATTEMPTS,
                 pollInterval);
         stores.add(store);
 

@@ -15,7 +15,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
-/** Metadata tests of the stores that keep checkpoints and deliver a failed event again on their own. */
 public abstract class DurableEventStoreMetadataTests extends EventStoreMetadataTests {
     private final String name = "stuck-" + UUID.randomUUID();
     private final AtomicBoolean failing = new AtomicBoolean(true);

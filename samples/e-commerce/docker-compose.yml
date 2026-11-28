@@ -138,7 +138,6 @@ services:
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
-      # As root, a check that runs before the server creates the Erlang cookie creates it, and the server can't read it
       test: gosu rabbitmq rabbitmq-diagnostics -q ping
       interval: 5s
       timeout: 10s

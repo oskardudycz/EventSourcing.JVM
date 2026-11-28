@@ -29,6 +29,9 @@ public class MessageContext {
     private final ObservationRegistry observations;
     private final MeterRegistry meters;
     private final ThreadLocal<Boolean> withoutTraceContext = ThreadLocal.withInitial(() -> false);
+    private final ThreadLocal<@Nullable BatchPosition> batchPosition = new ThreadLocal<>();
+
+    private record BatchPosition(String handledMessageId, int position) {}
 
     public MessageContext(Tracer tracer, ObservationRegistry observations, MeterRegistry meters) {
         this.tracer = tracer;
@@ -76,8 +79,25 @@ public class MessageContext {
         var values = inherit();
 
         return baggage(HANDLED_MESSAGE_ID)
-                .map(handledMessageId -> values.withMessageId(derivedId(handledMessageId, typeName, position)))
+                .map(handledMessageId -> values.withMessageId(
+                        derivedId(handledMessageId, typeName, positionInBatch(handledMessageId, position))))
                 .orElse(values);
+    }
+
+    public Scope publishingAtBatchPosition(int position) {
+        var before = batchPosition.get();
+        baggage(HANDLED_MESSAGE_ID)
+                .ifPresent(handledMessageId -> batchPosition.set(new BatchPosition(handledMessageId, position)));
+
+        return () -> batchPosition.set(before);
+    }
+
+    private int positionInBatch(String handledMessageId, int position) {
+        var batch = batchPosition.get();
+
+        return batch != null && batch.handledMessageId().equals(handledMessageId)
+                ? batch.position() + position
+                : position;
     }
 
     public Scope handling(String messageId, String correlationId) {

@@ -1,12 +1,14 @@
 package io.eventdriven.core.eventstore;
 
 import io.eventdriven.core.messaging.MessageEnvelope;
+import io.eventdriven.core.processing.CatchingUp;
 import io.eventdriven.core.processing.MessageProcessor;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
-public interface EventStore {
+public interface EventStore extends CatchingUp {
     ReadResult read(String streamId);
 
     AppendResult append(String streamId, Object... events);
@@ -22,15 +24,12 @@ public interface EventStore {
     Subscription subscribe(String name, MessageProcessor... processors);
 
     /**
-     * Waits until every subscription has handled the events of its types that this store appended before the call,
-     * and the events that subscriptions appended while it waited.
-     * Fails when the wait takes longer than the timeout.
+     * Waits until each selected subscription has handled the events of its types that this store appended before the
+     * call, and the events that subscriptions appended while it waited, or failed again during the wait on an event it
+     * is failed on. Returns the failed ones. Fails when the wait takes longer than the timeout.
      */
-    void whenCaughtUp(Duration timeout);
-
-    default void whenCaughtUp() {
-        whenCaughtUp(Duration.ofSeconds(30));
-    }
+    @Override
+    List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which);
 
     sealed interface ReadResult {
         record Success(List<MessageEnvelope<Object>> events) implements ReadResult {}

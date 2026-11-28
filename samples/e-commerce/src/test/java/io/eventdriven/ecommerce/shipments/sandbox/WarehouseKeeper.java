@@ -45,7 +45,7 @@ public class WarehouseKeeper {
 
         tab.navigate(shop.url("/sandbox/warehouse"));
         while (row.count() == 0 && System.nanoTime() < giveUpAt) {
-            tab.waitForTimeout(250);
+            tab.waitForTimeout(50);
             tab.reload();
         }
         return row;

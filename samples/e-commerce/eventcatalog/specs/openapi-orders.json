@@ -43,8 +43,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted. The order decides whether it can start a new payment, and the order page shows the result."
           }
         },
         "x-eventcatalog-message-type": "command"
