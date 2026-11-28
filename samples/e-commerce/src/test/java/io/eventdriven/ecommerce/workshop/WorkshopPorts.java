@@ -17,10 +17,20 @@ record WorkshopPorts(
         int rabbitMQManagement,
         int kafbatUI,
         int pgweb,
-        int eventCatalog) {
+        int eventCatalog,
+        int grafanaMcp,
+        int postgresMcp,
+        int postgresMcpBridge,
+        int kafbatMcpBridge,
+        int rabbitMQMcp) {
 
     static WorkshopPorts free() {
         return new WorkshopPorts(
+                freePort(),
+                freePort(),
+                freePort(),
+                freePort(),
+                freePort(),
                 freePort(),
                 freePort(),
                 freePort(),
@@ -46,7 +56,22 @@ record WorkshopPorts(
                 Map.entry("RABBITMQ_MANAGEMENT_PORT", String.valueOf(rabbitMQManagement)),
                 Map.entry("KAFBAT_UI_PORT", String.valueOf(kafbatUI)),
                 Map.entry("PGWEB_PORT", String.valueOf(pgweb)),
-                Map.entry("EVENTCATALOG_PORT", String.valueOf(eventCatalog)));
+                Map.entry("EVENTCATALOG_PORT", String.valueOf(eventCatalog)),
+                Map.entry("GRAFANA_MCP_PORT", String.valueOf(grafanaMcp)),
+                Map.entry("POSTGRES_MCP_PORT", String.valueOf(postgresMcp)),
+                Map.entry("POSTGRES_MCP_BRIDGE_PORT", String.valueOf(postgresMcpBridge)),
+                Map.entry("KAFBAT_MCP_BRIDGE_PORT", String.valueOf(kafbatMcpBridge)),
+                Map.entry("RABBITMQ_MCP_PORT", String.valueOf(rabbitMQMcp)));
+    }
+
+    Map<Integer, Integer> byShippedPort() {
+        return Map.of(
+                8091, grafanaMcp,
+                8092, postgresMcp,
+                8093, postgresMcpBridge,
+                8090, kafbatUI,
+                8094, kafbatMcpBridge,
+                8095, rabbitMQMcp);
     }
 
     String shopUrl() {

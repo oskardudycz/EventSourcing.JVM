@@ -24,6 +24,7 @@ Tutorial, practical samples and other resources about Event Sourcing in JVM. See
     - [Exercises](#exercises)
   - [Event-Driven Architecture Workshop](#event-driven-architecture-workshop)
     - [Event-Driven Architecture exercises](#event-driven-architecture-exercises)
+  - [Light and Dark Side of Event-Driven Architecture self-paced kit](#light-and-dark-side-of-event-driven-architecture-self-paced-kit)
   - [Build Your Own Event Store Self-Paced Kit](#build-your-own-event-store-self-paced-kit)
   - [Samples](#samples)
     - [Event Sourcing with Spring Boot and KurrentDB](#event-sourcing-with-spring-boot-and-kurrentdb)
@@ -308,6 +309,15 @@ Follow the instructions in exercises folders. See the [workshop README](./worksh
 5. [Optimistic concurrency](./workshops/event-driven-architecture/exercises/src/test/java/io/eventdriven/eventdrivenarchitecture/e05_optimistic_concurrency).
 6. [Consistency](./workshops/event-driven-architecture/exercises/src/test/java/io/eventdriven/eventdrivenarchitecture/e06_consistency).
 
+## [Light and Dark Side of Event-Driven Architecture self-paced kit](./samples/e-commerce/workshop/)
+
+The kit runs the [e-commerce sample](./samples/e-commerce/) and makes it go wrong on purpose, the same way on every machine: lost trace context, duplicates, a broker outage, dead letters, a stuck subscription. A shopper keeps buying, so the dashboards and alerts have traffic. You find out what happened with the browser tools (Grafana, Kafbat UI, the RabbitMQ management UI, pgweb, EventCatalog, Swagger, Springwolf) and with an AI agent that reads the same data through read-only MCP servers. You need only Docker. See the [kit's README](./samples/e-commerce/workshop/) for setup.
+
+1. [Tools](./samples/e-commerce/workshop/e01_tools/).
+2. [Correlation](./samples/e-commerce/workshop/e02_correlation/).
+3. [Idempotency](./samples/e-commerce/workshop/e03_idempotency/).
+4. [Delivery guarantees](./samples/e-commerce/workshop/e04_delivery-guarantees/).
+
 ## [Build Your Own Event Store Self-Paced Kit](./workshops/build-your-own-event-store/)
 
 The workshop teaches the event store basics by showing how to build your own Event Store on a relational database. It starts with the tables setup, goes through appending events and event store methods, and finishes with stream aggregation and time travelling. See the [workshop README](./workshops/build-your-own-event-store/) for setup.
@@ -399,7 +409,7 @@ Shows how to handle a distributed process in Event Sourcing on a batch operation
 Read more in [Saga and Process Manager - distributed processes in practice](https://event-driven.io/en/saga_process_manager_distributed_transactions/?utm_source=event_sourcing_jvm).
 
 ### [E-Commerce: Purchase with Compensation](./samples/e-commerce/)
-Shows how to handle a distributed process across modules of an online shop, where a later step can fail after earlier steps have finished. Explains:
+Shows how to handle a distributed process across modules of an online shop, where a later step can fail after earlier steps have finished. The [Light and Dark Side of Event-Driven Architecture self-paced kit](./samples/e-commerce/workshop/) runs it with faults switched on. Explains:
 - compensating failures,
 - internal vs external events,
 - channels and queues on Kafka and RabbitMQ,

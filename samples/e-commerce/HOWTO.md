@@ -62,7 +62,7 @@ The payment provider and the warehouse are *sandboxes*: small stand-ins for the 
 
 ### Start it with Docker only
 
-The workshop on event-driven architecture runs the sample from a Docker image, so you don't need a JDK:
+The workshop on event-driven architecture, with its exercises in the [workshop kit](./workshop/README.md), runs the sample from a Docker image, so you don't need a JDK:
 
 ```shell
 docker compose --profile workshop up
@@ -81,6 +81,8 @@ Compose pulls the application's image from GitHub Container Registry and starts 
 
 pgweb opens the event store's database read-only. On its **Query** tab, the **Template** menu loads saved queries: the events of one stream with their metadata, the events of one correlation id, the subscriptions' checkpoints and the views of one order. Each query shows the latest stream, correlation id or order, and its comment tells you where to put another id.
 
+Compose also starts four read-only MCP servers, so an AI agent can read the same data: Grafana MCP, Postgres MCP Pro, Kafbat UI's MCP and the RabbitMQ MCP server. The sample ships their config for Claude Code (`.mcp.json`), Codex (`.codex/config.toml`) and OpenCode (`opencode.json`), and instructions for the agent in `AGENTS.md`. The [workshop kit](./workshop/README.md#the-agent-and-its-mcp-servers) explains them.
+
 To use RabbitMQ instead of Kafka, set `MESSAGING_BUS`:
 
 ```shell
@@ -97,7 +99,7 @@ WORKSHOP_SCENARIO=correlation docker compose --profile workshop up
 
 A scenario switches on its faults and brings its named customers, who shop at fixed moments with fixed ids, so the faults happen the same way on every machine. The scenarios are `tools`, `correlation`, `idempotency`, `delivery-guarantees`, `concurrency-and-consistency`, `compensation-and-deadlines`, `tests` and `incident-01` to `incident-06`. An unknown name stops the application with the list of names. **Developer tools** › **Developer tools: scenario and faults**, at <http://localhost:8080/developer-tools>, shows the running scenario and the switches of the faults that an exercise turns on or off while the workshop runs.
 
-If a port is taken on your machine, set another one with its variable: `SHOP_PORT`, `GRAFANA_PORT`, `EVENTCATALOG_PORT`, `KAFBAT_UI_PORT`, `RABBITMQ_MANAGEMENT_PORT` and `PGWEB_PORT` for the browser tools, `POSTGRES_PORT`, `KAFKA_PORT`, `RABBITMQ_PORT`, `OTEL_GRPC_PORT` and `OTEL_HTTP_PORT` for the servers.
+If a port is taken on your machine, set another one with its variable: `SHOP_PORT`, `GRAFANA_PORT`, `EVENTCATALOG_PORT`, `KAFBAT_UI_PORT`, `RABBITMQ_MANAGEMENT_PORT` and `PGWEB_PORT` for the browser tools, `POSTGRES_PORT`, `KAFKA_PORT`, `RABBITMQ_PORT`, `OTEL_GRPC_PORT` and `OTEL_HTTP_PORT` for the servers, and `GRAFANA_MCP_PORT`, `POSTGRES_MCP_PORT`, `POSTGRES_MCP_BRIDGE_PORT`, `KAFBAT_MCP_BRIDGE_PORT` and `RABBITMQ_MCP_PORT` for the MCP servers. If you change an MCP server's port, change it in your agent's config file too.
 
 The image tag comes from [.env](./.env), where `ECOMMERCE_IMAGE_TAG=latest`. CI publishes the images on each push to `main`, tagged `latest` and with the commit SHA. For a workshop, put a commit SHA there, so that everybody runs the same version. Compose pulls an image only if you don't have it yet. To get a newer `latest`, run `docker compose --profile workshop pull`.
 

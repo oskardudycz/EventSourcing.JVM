@@ -101,6 +101,8 @@ dependencies {
   testImplementation 'org.testcontainers:testcontainers-rabbitmq'
   testImplementation 'org.testcontainers:testcontainers-grafana'
   testImplementation 'com.microsoft.playwright:playwright:1.65.1'
+  testImplementation 'io.modelcontextprotocol.sdk:mcp:2.1.0'
+  testImplementation 'tools.jackson.dataformat:jackson-dataformat-toml'
 
   // Contract tests of the messages and the web API bodies
   testImplementation 'io.event-driven:strictland:0.5.0'
@@ -114,6 +116,7 @@ tasks.named('test') {
     excludeTestsMatching '*InBrowserTests'
     excludeTestsMatching '*.WorkshopComposeTests*'
     excludeTestsMatching '*.WorkshopGradleTests*'
+    excludeTestsMatching '*.McpTests*'
   }
   jvmArgs += ["-javaagent:${configurations.mockitoAgent.asPath}", "-Xshare:off"]
   maxParallelForks = 2
@@ -193,13 +196,14 @@ tasks.register('workshop', org.springframework.boot.gradle.tasks.run.BootRun) {
 
 tasks.register('workshopTest', Test) {
   group = 'verification'
-  description = 'Starts the workshop with Docker Compose and with ./gradlew workshop, on Kafka and on RabbitMQ, and checks that the shop and the browser tools answer.'
+  description = 'Starts the workshop with Docker Compose and with ./gradlew workshop, on Kafka and on RabbitMQ, and checks that the shop, the browser tools and the MCP servers for agents answer.'
   testClassesDirs = sourceSets.test.output.classesDirs
   classpath = sourceSets.test.runtimeClasspath
   useJUnitPlatform()
   filter {
     includeTestsMatching '*.WorkshopComposeTests*'
     includeTestsMatching '*.WorkshopGradleTests*'
+    includeTestsMatching '*.McpTests*'
   }
   testLogging.events 'passed', 'skipped', 'failed'
   shouldRunAfter tasks.named('test')
