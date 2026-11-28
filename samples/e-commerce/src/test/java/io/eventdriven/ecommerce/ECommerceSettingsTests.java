@@ -411,6 +411,14 @@ public class ECommerceSettingsTests {
         }
 
         @Test
+        public void workshopProfileStartsTheWorkshopServicesOnEitherBus() {
+            assertThat(composeProfilesWith("--spring.profiles.active=workshop", "--messaging.bus=kafka"))
+                    .isEqualTo("workshop-services");
+            assertThat(composeProfilesWith("--spring.profiles.active=workshop", "--messaging.bus=rabbitmq"))
+                    .isEqualTo("workshop-services");
+        }
+
+        @Test
         public void kafkaBusStartsTheSampleServicesOnly() {
             assertThat(composeProfilesWith("--messaging.bus=kafka")).isEqualTo("sample,kafka");
         }

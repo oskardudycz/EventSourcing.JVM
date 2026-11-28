@@ -27,7 +27,7 @@ services:
   #  PostgreSQL
   #######################################################
   postgres:
-    profiles: [ postgres, postgres-all, all, all-no-ui, ci, sample ]
+    profiles: [ postgres, postgres-all, all, all-no-ui, ci, sample, workshop, workshop-services ]
     image: postgres:18.7-alpine
     environment:
       - POSTGRES_DB=postgres
@@ -61,11 +61,28 @@ services:
     networks:
       - postgres
 
+  pgweb:
+    profiles: [ workshop, workshop-services ]
+    image: sosedoff/pgweb:0.17.0
+    command: >-
+      pgweb --bind=0.0.0.0 --listen=8081 --readonly
+      --url=postgres://postgres:postgres@postgres:5432/postgres?sslmode=disable
+      --queries-dir=/queries
+    ports:
+      - '${PGWEB_PORT:-8081}:8081'
+    volumes:
+      - ./pgweb/queries:/queries:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - postgres
+
   #######################################################
   #  Kafka
   #######################################################
   kafka:
-    profiles: [ kafka, kafka-all, all, all-no-ui, ci, sample ]
+    profiles: [ kafka, kafka-all, all, all-no-ui, ci, sample, workshop, workshop-services ]
     image: confluentinc/confluent-local:8.4.1
     hostname: kafka
     networks:
@@ -93,11 +110,25 @@ services:
       KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
       KAFKA_LOG_DIRS: '/tmp/kraft-combined-logs'
 
+  kafbat-ui:
+    profiles: [ workshop, workshop-services ]
+    image: ghcr.io/kafbat/kafka-ui:v1.5.1
+    environment:
+      KAFKA_CLUSTERS_0_NAME: e-commerce
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    ports:
+      - '${KAFBAT_UI_PORT:-8090}:8080'
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka
+
   #######################################################
   #  RabbitMQ
   #######################################################
   rabbitmq:
-    profiles: [ rabbitmq, rabbitmq-all, all, all-no-ui, ci ]
+    profiles: [ rabbitmq, rabbitmq-all, all, all-no-ui, ci, workshop, workshop-services ]
     image: rabbitmq:4.4.0-management
     ports:
       - '${RABBITMQ_PORT:-5672}:5672'
@@ -105,7 +136,8 @@ services:
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
-      test: rabbitmq-diagnostics -q ping
+      # As root, a check that runs before the server creates the Erlang cookie creates it, and the server can't read it
+      test: gosu rabbitmq rabbitmq-diagnostics -q ping
       interval: 5s
       timeout: 10s
       retries: 100
@@ -116,7 +148,7 @@ services:
   #  OpenTelemetry (Grafana LGTM)
   #######################################################
   otel-lgtm:
-    profiles: [ otel, otel-all, all, sample ]
+    profiles: [ otel, otel-all, all, sample, workshop, workshop-services ]
     image: grafana/otel-lgtm:0.41.0
     environment:
       - GF_PLUGINS_PREINSTALL_AUTO_UPDATE=false
@@ -129,6 +161,56 @@ services:
       - "${GRAFANA_PORT:-3000}:3000"
       - "${OTEL_GRPC_PORT:-4317}:4317"
       - "${OTEL_HTTP_PORT:-4318}:4318"
+
+  #######################################################
+  #  EventCatalog
+  #######################################################
+  eventcatalog:
+    profiles: [ workshop, workshop-services ]
+    image: ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce-eventcatalog:${ECOMMERCE_IMAGE_TAG:-latest}
+    build:
+      context: .
+      target: eventcatalog
+    ports:
+      - '${EVENTCATALOG_PORT:-3001}:80'
+
+  #######################################################
+  #  E-commerce
+  #######################################################
+  ecommerce:
+    profiles: [ workshop ]
+    image: ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce:${ECOMMERCE_IMAGE_TAG:-latest}
+    build:
+      context: .
+      target: app
+    environment:
+      SPRING_PROFILES_ACTIVE: workshop
+      MESSAGING_BUS: ${MESSAGING_BUS:-kafka}
+      WORKSHOP_SCENARIO:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/postgres
+      EVENTSTORE_POSTGRESQL_URL: jdbc:postgresql://postgres:5432/postgres
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://otel-lgtm:4318/v1/traces
+      MANAGEMENT_OPENTELEMETRY_LOGGING_EXPORT_OTLP_ENDPOINT: http://otel-lgtm:4318/v1/logs
+      MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://otel-lgtm:4318/v1/metrics
+    ports:
+      - '${SHOP_PORT:-8080}:8080'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      otel-lgtm:
+        condition: service_started
+    networks:
+      - default
+      - postgres
+      - kafka
+      - rabbitmq
 
 networks:
   kafka:

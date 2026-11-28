@@ -1,0 +1,14 @@
+*
+!gradlew
+!settings.gradle
+!build.gradle
+!gradle/
+!src/main/
+!eventcatalog/
+eventcatalog/node_modules/
+eventcatalog/dist/
+eventcatalog/.astro/
+eventcatalog/.eventcatalog-core/
+eventcatalog/.eventcatalog-cache/
+eventcatalog/test-results/
+eventcatalog/playwright-report/

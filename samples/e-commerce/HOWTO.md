@@ -5,6 +5,8 @@ This guide takes you through one purchase in the sample shop, step by step. Afte
 - [Try the e-commerce sample](#try-the-e-commerce-sample)
   - [What you need](#what-you-need)
   - [1. Start the application](#1-start-the-application)
+    - [Start it with Docker only](#start-it-with-docker-only)
+    - [Start the workshop setup from your code](#start-the-workshop-setup-from-your-code)
   - [2. Log in](#2-log-in)
   - [3. Add products to the cart](#3-add-products-to-the-cart)
   - [4. Check out](#4-check-out)
@@ -21,6 +23,8 @@ This guide takes you through one purchase in the sample shop, step by step. Afte
 
 - Java 22 or newer. The sample builds and tests with the JDK you start Gradle with. If that JDK is older than 22 (Gradle needs at least 17), Gradle uses an installed JDK 22 or downloads it.
 - Docker. The application starts Kafka, KurrentDB, PostgreSQL and Grafana in it. The tests start their servers in it too. Without Docker you can still run the application with the `in-memory` profile (step 1).
+
+With Docker and no JDK, you can run the application from its Docker image (see [Start it with Docker only](#start-it-with-docker-only)). You can then follow steps 2 to 11.
 
 You don't need Node.js. Gradle downloads it for the EventCatalog tasks.
 
@@ -55,6 +59,55 @@ To run with no Docker and no database, use the `in-memory` profile. It sets all 
 To stop the Docker Compose services, run `docker compose --profile all down` in this folder.
 
 The payment provider and the warehouse are *sandboxes*: small stand-ins for the real services, built into the application. The sandbox payment provider shows a payment page like Stripe's and accepts Stripe's test card numbers. The sandbox warehouse has a page where you send packages and change the stock. They let you go through a whole purchase without an account at a real provider.
+
+### Start it with Docker only
+
+The workshop on event-driven architecture runs the sample from a Docker image, so you don't need a JDK:
+
+```shell
+docker compose --profile workshop up
+```
+
+Compose pulls the application's image from GitHub Container Registry and starts it with PostgreSQL as the event store and the projections database, Kafka as the bus, and Grafana LGTM. It also starts RabbitMQ and the browser tools:
+
+| Tool | Address |
+| --- | --- |
+| The shop | <http://localhost:8080/shop> |
+| Grafana | <http://localhost:3000> |
+| EventCatalog | <http://localhost:3001> |
+| Kafbat UI, for Kafka | <http://localhost:8090> |
+| RabbitMQ management UI | <http://localhost:15672>, user `guest`, password `guest` |
+| pgweb, for PostgreSQL | <http://localhost:8081> |
+
+pgweb opens the event store's database read-only. On its **Query** tab, the **Template** menu loads saved queries: the events of one stream with their metadata, the events of one correlation id, the subscriptions' checkpoints and the views of one order. Each query shows the latest stream, correlation id or order, and its comment tells you where to put another id.
+
+To use RabbitMQ instead of Kafka, set `MESSAGING_BUS`:
+
+```shell
+MESSAGING_BUS=rabbitmq docker compose --profile workshop up
+```
+
+If a port is taken on your machine, set another one with its variable: `SHOP_PORT`, `GRAFANA_PORT`, `EVENTCATALOG_PORT`, `KAFBAT_UI_PORT`, `RABBITMQ_MANAGEMENT_PORT` and `PGWEB_PORT` for the browser tools, `POSTGRES_PORT`, `KAFKA_PORT`, `RABBITMQ_PORT`, `OTEL_GRPC_PORT` and `OTEL_HTTP_PORT` for the servers.
+
+The image tag comes from [.env](./.env), where `ECOMMERCE_IMAGE_TAG=latest`. CI publishes the images on each push to `main`, tagged `latest` and with the commit SHA. For a workshop, put a commit SHA there, so that everybody runs the same version. Compose pulls an image only if you don't have it yet. To get a newer `latest`, run `docker compose --profile workshop pull`.
+
+To build the images from your local code instead, with Docker only, run this before `up`:
+
+```shell
+docker compose --profile workshop build
+```
+
+### Start the workshop setup from your code
+
+With a JDK, Gradle runs the application from your local code next to the same services:
+
+```shell
+./gradlew workshop
+```
+
+The task starts the `workshop-services` Compose profile, which has every service above except the application, and runs the application with the `workshop` Spring profile. Add `-Pbus=rabbitmq` to use RabbitMQ. The application reaches the services on `localhost`, so this way doesn't run in a dev container, where Docker is the host's Docker; use the Docker-only way there.
+
+When you stop the task, Spring Boot stops the services. To remove the services of either way, run `docker compose --profile workshop down`. Add `-v` to remove their data too.
 
 ## 2. Log in
 
@@ -251,6 +304,12 @@ The build runs all tests except the browser tests. The tests of the web API and 
 The browser tests start the application and go through the purchase above in Chromium, which Playwright downloads on the first run. One of them shops on Kafka, KurrentDB and PostgreSQL, where the views catch up after the writes. It checks that the pages never show an error while they wait, that the order page updates in place until the order is completed, and that the purchase reaches Grafana as one trace, as metrics and as logs. On a Linux machine that lacks the system packages of Chromium, install them once with `./gradlew playwrightInstallDeps`, which uses `sudo`.
 
 In a dev container, stop the Docker Compose Kafka with `docker compose --profile all down` before you run the Kafka tests. In a dev container, Docker is the host's Docker, and the Compose Kafka advertises `localhost:9092`, which inside the container is the container itself. The tests find that Kafka and fail to reach it. Without it, they start their own Kafka.
+
+```shell
+./gradlew workshopTest
+```
+
+This task checks [the Docker-only](#start-it-with-docker-only) and [the Gradle](#start-the-workshop-setup-from-your-code) ways in. It builds the images, starts each way on Kafka and on RabbitMQ, buys through the shop, and checks that the shop and the browser tools answer. It uses its own Compose projects and free ports, so the services you run stay as they are. It takes several minutes.
 
 ```shell
 ./gradlew eventCatalogTest
