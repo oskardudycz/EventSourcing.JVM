@@ -50,12 +50,18 @@ public final class OrderDecider {
         if (state.status() == Status.Opened && state.payment() == PaymentProgress.Pending)
             return withProgress(state, command.authorizedAt(), authorized);
 
-        if (state.payment() != PaymentProgress.Retrying || !command.paymentId().equals(state.paymentId()))
-            return noEvents;
+        if (!command.paymentId().equals(state.paymentId())) return noEvents;
+
+        if (state.status() == Status.Canceled && state.payment() != PaymentProgress.Authorized)
+            return new OrderEvent[] {
+                new OrderPaymentReleaseRequested(state.id(), command.paymentId(), command.authorizedAt())
+            };
+
+        if (state.payment() != PaymentProgress.Retrying) return noEvents;
 
         if (state.status() == Status.Opened) return withProgress(state, command.authorizedAt(), authorized);
 
-        if (state.status() == Status.Confirmed)
+        if (state.status() == Status.Confirmed || state.status() == Status.ClosedUnpaid)
             return new OrderEvent[] {
                 authorized, new OrderPaymentDue(state.id(), command.paymentId(), command.authorizedAt())
             };
@@ -84,7 +90,7 @@ public final class OrderDecider {
     }
 
     public static OrderEvent[] recordPaymentCapture(RecordOrderPaymentCapture command, Order state) {
-        if (state.status() != Status.Confirmed
+        if (state.status() != Status.Confirmed && state.status() != Status.ClosedUnpaid
                 || state.payment() != PaymentProgress.Authorized
                 || !state.hasShipped()
                 || !command.paymentId().equals(state.paymentId())) return noEvents;
@@ -179,7 +185,7 @@ public final class OrderDecider {
                 && state.shipment() == ShipmentProgress.Reserved)
             return Optional.of(new OrderConfirmed(state.id(), state.paymentId(), state.shipmentId(), at));
 
-        if (state.status() == Status.Confirmed
+        if ((state.status() == Status.Confirmed || state.status() == Status.ClosedUnpaid)
                 && state.payment() == PaymentProgress.Captured
                 && state.shipment() == ShipmentProgress.Sent) return Optional.of(new OrderCompleted(state.id(), at));
 

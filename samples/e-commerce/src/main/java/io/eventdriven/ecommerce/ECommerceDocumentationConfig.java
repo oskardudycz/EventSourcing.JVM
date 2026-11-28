@@ -9,7 +9,9 @@ import io.eventdriven.core.documentation.MessageDescriptions;
 import io.eventdriven.core.documentation.ModuleGroupingService;
 import io.eventdriven.core.documentation.ModuleOperations;
 import io.eventdriven.core.documentation.NestedRecordPayloadCreator;
+import io.eventdriven.core.documentation.QueueBindingDescriptions;
 import io.eventdriven.core.messaging.MessageBus;
+import io.eventdriven.core.messaging.MessageQueue;
 import io.eventdriven.ecommerce.orders.OrderCommand;
 import io.eventdriven.ecommerce.orders.OrderFacade;
 import io.eventdriven.ecommerce.orders.OrderSaga;
@@ -66,6 +68,11 @@ public class ECommerceDocumentationConfig {
     @Bean
     MessageDescriptions messageDescriptions() {
         return new MessageDescriptions();
+    }
+
+    @Bean
+    QueueBindingDescriptions queueBindingDescriptions(List<MessageQueue> queues) {
+        return new QueueBindingDescriptions(queues);
     }
 
     @Bean

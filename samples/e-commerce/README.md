@@ -217,7 +217,7 @@ The process has two parts. `Order` decides: it knows where the payment and the s
 
 | Participant | Statuses |
 |---|---|
-| payment | `Pending` → `Authorized` → `Captured` (only after `Sent`), or `Failed`; paying again goes from `Failed` to `Retrying` and then `Authorized`, before the confirmation or after `Sent` |
+| payment | `Pending` → `Authorized` → `Captured` (only after `Sent`), or `Failed`; paying again goes from `Failed` to `Retrying` and then `Authorized`, before the confirmation or after `Sent`; on a canceled order, a late authorization of the current payment also makes it `Authorized`, once the order asked to release it |
 | shipment | `Pending` → `Reserved` → `Sent`, or `Failed` (out of stock), or `Rejected` (the products are still reserved) |
 
 The order itself goes through these statuses:
@@ -230,6 +230,7 @@ stateDiagram-v2
     Confirmed --> Completed: package sent and customer charged
     Confirmed --> Canceled: the fulfillment service rejects the request, or the authorization expires before the package is sent
     Confirmed --> ClosedUnpaid: CloseUnpaidOrder at dueAt, after the package was sent
+    ClosedUnpaid --> Completed: the customer pays the payment made again and is charged
     Completed --> [*]
     Canceled --> [*]
     ClosedUnpaid --> [*]
@@ -237,7 +238,7 @@ stateDiagram-v2
 
 The command that completes a step appends a second event in the same batch: `OrderConfirmed` once both reservations are in, `OrderCompleted` once the customer is charged after the package was sent, and `OrderCanceled` when a failure ends the order. Recording the sent package also appends `OrderPaymentDue`, which names the payment to charge. There's no `CompleteOrder` or `ConfirmOrder` command, because only the order knows when it moved on.
 
-Every decision is idempotent: a command that arrives twice, or too late, decides no events, so nothing is appended.
+Every decision is idempotent: a command that arrives twice, or too late, decides no events, so nothing is appended. Two late answers still decide something, because money is at stake: a payment authorized after the order was canceled, which the order asks once to release (see [When a step fails](#when-a-step-fails)), and a payment made again that is authorized after the order was closed unpaid, which the order charges (see **Deadlines and workers**).
 
 ```java
 public static OrderEvent[] recordPaymentAuthorization(RecordOrderPaymentAuthorization command, Order state) {
@@ -246,8 +247,11 @@ public static OrderEvent[] recordPaymentAuthorization(RecordOrderPaymentAuthoriz
     if (state.status() == Status.Opened && state.payment() == PaymentProgress.Pending)
         return withProgress(state, command.authorizedAt(), authorized);
 
-    if (state.payment() != PaymentProgress.Retrying || !command.paymentId().equals(state.paymentId()))
-        return noEvents;
+    if (!command.paymentId().equals(state.paymentId())) return noEvents;
+
+    // ... a payment authorized after the order was canceled, see "When a step fails" below
+
+    if (state.payment() != PaymentProgress.Retrying) return noEvents;
 
     // ... the authorization of a payment made again, see "Paying again" below
 }
@@ -315,13 +319,24 @@ The order, not the saga, decides what to release. The internal `OrderCanceled` c
 | `shipmentStatus = Reserved` | `ReleaseStock` |
 | anything else | nothing, because there is nothing to release |
 
+A customer can cancel while the payment still waits, and then pay on the provider's page, which stays open. `OrderCanceled` said `paymentStatus = NotAuthorized`, so the saga sent no `CancelPayment`, and the authorization reaches an order that is already canceled. The order then records `OrderPaymentReleaseRequested` with that `paymentId`, and the saga translates it into `CancelPayment`, so no money stays held on the card:
+
+```java
+if (state.status() == Status.Canceled && state.payment() != PaymentProgress.Authorized)
+    return new OrderEvent[] {
+        new OrderPaymentReleaseRequested(state.id(), command.paymentId(), command.authorizedAt())
+    };
+```
+
+From then on the order counts the payment as authorized, so an authorization delivered again decides nothing. An order canceled with `paymentStatus = Authorized` decides nothing either, because its cancel already sent `CancelPayment`. The same release covers an order canceled after its payment failed, when an authorization of that payment still arrives. An authorization of any payment other than the order's current one changes nothing, as everywhere else.
+
 There's no refund in that table, because an order can only be canceled before the package leaves, and nobody is charged before that. Once the package has left, canceling is a return, and returns are a process of their own, refund included. A chargeback is another reversal, but the shop can't start it: it starts when the customer disputes the payment. Read more about why compensation matters in [What texting your Ex has to do with Event-Driven Design?](https://event-driven.io/en/what_texting_ex_has_to_do_with_event_driven_design?utm_source=event_sourcing_jvm).
 
 **Paying again.** A payment can fail before the order is confirmed, when the customer never pays on the provider's page. It can also fail after the package left, when the authorization expires before the charge, or the charge itself fails. Both arrive as `PaymentFailed`, and in both cases the order records `OrderPaymentFailed` and stays open. Before the confirmation it keeps its products reserved, as an unpaid purchase waits on Allegro. After the package left, it can't cancel, because the goods are gone, and it can't complete, because nobody was charged. In both cases, the customer pays again:
 
 - `RetryOrderPayment` makes the order record `OrderPaymentRetried` with a new `paymentId`, derived from the order id and the attempt number, because the failed `Payment` ignores every command;
 - the saga sends `AuthorizePayment` for it, the order status page shows "Pay now" for the new payment, and the customer pays on a new Checkout Session;
-- before the confirmation, the authorization confirms the order once the products are reserved. After the package left, it makes the order record `OrderPaymentDue`, so the charge follows at once;
+- before the confirmation, the authorization confirms the order once the products are reserved. After the package left, it makes the order record `OrderPaymentDue`, so the charge follows at once, also when the order was already closed unpaid;
 - a payment made again that fails waits for the customer again;
 - `RecordOrderPaymentFailure` and `RecordOrderPaymentCapture` carry the `paymentId`, and the order ignores them for any payment other than its current one, so a late answer about the first payment can't change an order that already moved to the second.
 
@@ -339,7 +354,7 @@ The payment workers end at the order as `PaymentFailed`, so the order never wait
 
 The deadlines come from policies that the facades run, because they are the shop's rules and change more often than the process. `Payment.Validity` gives `PaymentFacade` the `timesOutAt` of a new payment. `OrderFacade.PaymentTerms`, Shopify's name for when an order must be paid, gives `OrderFacade` the `dueAt` of a failed payment. The authorization's `captureBefore` comes from the provider, not from the shop, so it has no policy.
 
-If the order is still unpaid at `dueAt`, `UnpaidOrdersWorker` sends `CloseUnpaidOrder`, and the order decides: an order whose package never left is canceled and its products released, and one whose package left ends with `OrderClosedUnpaid`, Shopify's order close. Collecting the money after that is outside the sample.
+If the order is still unpaid at `dueAt`, `UnpaidOrdersWorker` sends `CloseUnpaidOrder`, and the order decides: an order whose package never left is canceled and its products released, and one whose package left ends with `OrderClosedUnpaid`, Shopify's order close. Chasing the customer for the money after that is outside the sample. A customer who still pays the payment made again, on its checkout page, is charged, and the order completes: `ClosedUnpaid` moves to `Completed`, and no hold is left to expire.
 
 **Failure events instead of exceptions.** `CaptureGatewayClient`, the class that asks the payment provider for the charge, calls the provider inside a try/catch and sends `FailPaymentCapture(UnexpectedError)` if the call throws. A charge that didn't go through is a business outcome. Rethrowing it would only leave the payment pending forever.
 
@@ -974,6 +989,7 @@ A few classes in [core/documentation](./src/main/java/io/eventdriven/core/docume
 - [ModuleOperations](./src/main/java/io/eventdriven/core/documentation/ModuleOperations.java) marks each operation with the module whose code declares it, and [ModuleGroupingService](./src/main/java/io/eventdriven/core/documentation/ModuleGroupingService.java) keeps in each module's document only its operations and the channels they use. So `AuthorizePayment` shows twice: in the orders document as a message that the saga sends to `payments-requests`, and in the payments document as a message that the facade receives there.
 - [MessageDescriptions](./src/main/java/io/eventdriven/core/documentation/MessageDescriptions.java) copies each record's `@Schema` description to its message, because Springwolf does that only for payloads that it writes inline.
 - [EventCatalogMessageTypes](./src/main/java/io/eventdriven/core/documentation/EventCatalogMessageTypes.java) adds `x-eventcatalog-message-type` to each message: `command` for the records of `OrderCommand`, `PaymentCommand` and `ShipmentCommand`, `event` for the rest. AsyncAPI has only messages, and EventCatalog reads this field to tell commands from events. In the web API, a `GET` is a query and every other method a command.
+- AsyncAPI has no place for the channel that a queue reads and the pattern it binds with: the AMQP binding has no binding key, and Kafka has no such binding. So [QueueBindingDescriptions](./src/main/java/io/eventdriven/core/documentation/QueueBindingDescriptions.java) writes them into the description of each queue that reads another channel, such as "Bound to `payments-responses` with `ecommerce.order.*`." on `orders-payments-responses`.
 - Each document lists three servers: `kafka`, `rabbitmq` and `in-memory`. The channels are the same on all of them, so the document doesn't change with `messaging.bus`. Springwolf's UI also needs a protocol on each operation and message. AsyncAPI allows only its known protocols as binding names, and other names only with the `x-` prefix, so [InMemoryBindings](./src/main/java/io/eventdriven/core/documentation/InMemoryBindings.java) adds an `x-in-memory` binding.
 - [InMemoryPublishingController](./src/main/java/io/eventdriven/core/documentation/InMemoryPublishingController.java) lets the **Publish** button in Springwolf's UI send a message to the bus, through Springwolf's own `PublishingBaseController`. Springwolf loads the message class by its name, which fails for records nested in an interface, so [NestedRecordPayloadCreator](./src/main/java/io/eventdriven/core/documentation/NestedRecordPayloadCreator.java) loads them with Spring's `ClassUtils`.
 

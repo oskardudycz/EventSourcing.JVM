@@ -46,6 +46,15 @@ public class OrderTests extends EventSourcedSpecification<Order, OrderEvent> {
     private final OrderPaymentFailed unpaid = new OrderPaymentFailed(orderId, authorizedAt, dueAt);
     private final OrderPaymentRetried paymentRetried =
             new OrderPaymentRetried(orderId, retriedPaymentId, totalPrice, retriedAt);
+    private final OrderClosedUnpaid closedUnpaid = new OrderClosedUnpaid(orderId, closedAt);
+    private final OrderCanceled canceledBeforeThePayment = new OrderCanceled(
+            orderId,
+            paymentId,
+            Order.PaymentStatus.NotAuthorized,
+            null,
+            Order.ShipmentStatus.NotReserved,
+            Order.CancellationReason.Requested,
+            now);
 
     protected OrderTests() {
         super(Order::initial, Order::evolve);
@@ -389,7 +398,7 @@ public class OrderTests extends EventSourcedSpecification<Order, OrderEvent> {
     }
 
     @Test
-    public void aHoldRecordedAfterTheOrderWasCanceledEmitsNothing() {
+    public void aHoldRecordedAfterTheOrderWasCanceledAsksToReleaseIt() {
         // Given
         given(
                         placed,
@@ -404,7 +413,68 @@ public class OrderTests extends EventSourcedSpecification<Order, OrderEvent> {
                                 Order.CancellationReason.PaymentFailed,
                                 authorizedAt))
                 // When
+                .when(current -> decide(new RecordOrderPaymentAuthorization(orderId, paymentId, capturedAt), current))
+                // Then
+                .then(new OrderPaymentReleaseRequested(orderId, paymentId, capturedAt));
+    }
+
+    @Test
+    public void anAuthorizationForACanceledOrdersPaymentAsksToReleaseIt() {
+        // Given
+        given(placed, canceledBeforeThePayment)
+                // When
                 .when(current -> decide(new RecordOrderPaymentAuthorization(orderId, paymentId, authorizedAt), current))
+                // Then
+                .then(new OrderPaymentReleaseRequested(orderId, paymentId, authorizedAt));
+    }
+
+    @Test
+    public void anAuthorizationRecordedAgainAfterTheReleaseEmitsNothing() {
+        // Given
+        given(placed, canceledBeforeThePayment, new OrderPaymentReleaseRequested(orderId, paymentId, authorizedAt))
+                // When
+                .when(current -> decide(new RecordOrderPaymentAuthorization(orderId, paymentId, authorizedAt), current))
+                // Then
+                .thenNothing();
+    }
+
+    @Test
+    public void anotherAuthorizationForAnOrderCanceledWhileAuthorizedEmitsNothing() {
+        // Given
+        given(
+                        placed,
+                        paymentAuthorized,
+                        new OrderCanceled(
+                                orderId,
+                                paymentId,
+                                Order.PaymentStatus.Authorized,
+                                null,
+                                Order.ShipmentStatus.NotReserved,
+                                Order.CancellationReason.Requested,
+                                now))
+                // When
+                .when(current -> decide(new RecordOrderPaymentAuthorization(orderId, paymentId, authorizedAt), current))
+                // Then
+                .thenNothing();
+    }
+
+    @Test
+    public void anAuthorizationForAnotherPaymentOfACanceledOrderEmitsNothing() {
+        // Given
+        given(
+                        placed,
+                        unpaid,
+                        paymentRetried,
+                        new OrderCanceled(
+                                orderId,
+                                retriedPaymentId,
+                                Order.PaymentStatus.NotAuthorized,
+                                null,
+                                Order.ShipmentStatus.NotReserved,
+                                Order.CancellationReason.Requested,
+                                retriedAt))
+                // When
+                .when(current -> decide(new RecordOrderPaymentAuthorization(orderId, paymentId, retriedAt), current))
                 // Then
                 .thenNothing();
     }
@@ -881,7 +951,7 @@ public class OrderTests extends EventSourcedSpecification<Order, OrderEvent> {
     }
 
     @Test
-    public void anAuthorizationAfterTheOrderWasClosedUnpaidEmitsNothing() {
+    public void anAuthorizationAfterTheOrderWasClosedUnpaidAsksForTheCapture() {
         // Given
         given(
                         placed,
@@ -892,7 +962,54 @@ public class OrderTests extends EventSourcedSpecification<Order, OrderEvent> {
                         paymentDue,
                         latePaymentFailure,
                         paymentRetried,
-                        new OrderClosedUnpaid(orderId, closedAt))
+                        closedUnpaid)
+                // When
+                .when(current ->
+                        decide(new RecordOrderPaymentAuthorization(orderId, retriedPaymentId, closedAt), current))
+                // Then
+                .then(
+                        new OrderPaymentAuthorized(orderId, retriedPaymentId, closedAt),
+                        new OrderPaymentDue(orderId, retriedPaymentId, closedAt));
+    }
+
+    @Test
+    public void capturingThePaymentOfAnOrderClosedUnpaidCompletesIt() {
+        // Given
+        given(
+                        placed,
+                        paymentAuthorized,
+                        stockReserved,
+                        confirmed,
+                        packageSent,
+                        paymentDue,
+                        latePaymentFailure,
+                        paymentRetried,
+                        closedUnpaid,
+                        new OrderPaymentAuthorized(orderId, retriedPaymentId, closedAt),
+                        new OrderPaymentDue(orderId, retriedPaymentId, closedAt))
+                // When
+                .when(current -> decide(new RecordOrderPaymentCapture(orderId, retriedPaymentId, closedAt), current))
+                // Then
+                .then(
+                        new OrderPaymentCaptured(orderId, retriedPaymentId, totalPrice, closedAt),
+                        new OrderCompleted(orderId, closedAt));
+    }
+
+    @Test
+    public void anAuthorizationRecordedAgainAfterTheOrderWasClosedUnpaidEmitsNothing() {
+        // Given
+        given(
+                        placed,
+                        paymentAuthorized,
+                        stockReserved,
+                        confirmed,
+                        packageSent,
+                        paymentDue,
+                        latePaymentFailure,
+                        paymentRetried,
+                        closedUnpaid,
+                        new OrderPaymentAuthorized(orderId, retriedPaymentId, closedAt),
+                        new OrderPaymentDue(orderId, retriedPaymentId, closedAt))
                 // When
                 .when(current ->
                         decide(new RecordOrderPaymentAuthorization(orderId, retriedPaymentId, closedAt), current))

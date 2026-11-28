@@ -190,6 +190,13 @@ public class OrderSagaTests {
         sent.shouldNotReceiveAnyEvent();
     }
 
+    @Test
+    public void aPaymentTheCanceledOrderAsksToReleaseIsCanceled() {
+        saga.onOrderPaymentReleaseRequested(new OrderEvent.OrderPaymentReleaseRequested(orderId, paymentId, now));
+
+        sent.shouldReceiveMessages(new PaymentCommand.CancelPayment(paymentId));
+    }
+
     private OrderEvent.OrderPlaced orderPlaced() {
         return new OrderEvent.OrderPlaced(orderId, cartId, customerId, orderItems, totalPrice, now);
     }

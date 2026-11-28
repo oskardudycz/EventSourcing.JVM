@@ -74,6 +74,8 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
     protected TestStep[] paidOrder;
     private TestStep[] sentOrder;
     private TestStep[] orderWithTimedOutPayment;
+    private TestStep[] orderCanceledBeforeThePayment;
+    private TestStep[] orderClosedUnpaidWhileTheRetriedPaymentWaits;
 
     @BeforeEach
     public void describeThePurchase() {
@@ -84,6 +86,15 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
         paidOrder = scenario(orderWithOpenCheckout, providerConfirms(paymentId));
         sentOrder = scenario(paidOrder, sendsThePackage(shipmentId));
         orderWithTimedOutPayment = scenario(checkedOutCart, time.passes(paymentValidity));
+        orderCanceledBeforeThePayment = scenario(orderWithOpenCheckout, cancelOrder(customerId, orderId));
+        orderClosedUnpaidWhileTheRetriedPaymentWaits = scenario(
+                paidOrder,
+                paymentProvider.refusesEverythingAfterAuthorizing(paymentId),
+                sendsThePackage(shipmentId),
+                time.passes(timeToPay.minusHours(1)),
+                retryOrderPayment(customerId, orderId),
+                payNow(customerId, orderId, retriedPaymentId),
+                time.passes(Duration.ofHours(1)));
     }
 
     @Test
@@ -368,6 +379,43 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
     }
 
     @Test
+    public void cancelingBeforeTheAuthorizationAndThenPayingCancelsThePayment() {
+        given(orderCanceledBeforeThePayment)
+                .when(providerConfirms(paymentId))
+                .then(
+                        expectPublished(
+                                new ConfirmPaymentAuthorization(paymentId, now.plus(authorizationValidity)),
+                                new PaymentAuthorized(orderReference, paymentId, now),
+                                new RecordOrderPaymentAuthorization(orderId, paymentId, now),
+                                new CancelPayment(paymentId)),
+                        expectCorrelatedTrace(),
+                        expectAppended("OrderPaymentReleaseRequested", 1),
+                        expectAppended("PaymentCanceled", 1),
+                        outcome ->
+                                assertThat(paymentProvider.callsFor(paymentId)).contains("cancel"));
+    }
+
+    @Test
+    public void aPaymentCanceledAfterTheOrderWasCanceledIsNotLeftToExpire() {
+        given(orderCanceledBeforeThePayment, providerConfirms(paymentId))
+                .when(time.passes(authorizationValidity))
+                .then(expectNothingPublished(), expectNothingAppended());
+    }
+
+    @Test
+    public void anAuthorizationDeliveredTwiceForACanceledOrderReleasesThePaymentOnce() {
+        given(orderCanceledBeforeThePayment, providerConfirms(paymentId))
+                .when(publish(new PaymentAuthorized(orderReference, paymentId, now)))
+                .then(
+                        expectPublished(
+                                new PaymentAuthorized(orderReference, paymentId, now),
+                                new RecordOrderPaymentAuthorization(orderId, paymentId, now)),
+                        expectNothingAppended(),
+                        outcome ->
+                                assertThat(paymentProvider.callsFor(paymentId)).containsOnlyOnce("cancel"));
+    }
+
+    @Test
     public void aFailedCaptureAfterThePackageWasSentWaitsForTheCustomerToPayAgain() {
         given(paidOrder, paymentProvider.refusesEverythingAfterAuthorizing(paymentId))
                 .when(sendsThePackage(shipmentId))
@@ -410,6 +458,28 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
         given(paidOrder, paymentProvider.refusesEverythingAfterAuthorizing(paymentId), sendsThePackage(shipmentId))
                 .when(time.passes(timeToPay))
                 .then(expectPublished(new CloseUnpaidOrder(orderId)));
+    }
+
+    @Test
+    public void payingAfterTheOrderWasClosedUnpaidCapturesAndCompletesIt() {
+        var paidAt = now.plus(timeToPay);
+
+        given(orderClosedUnpaidWhileTheRetriedPaymentWaits)
+                .when(providerConfirms(retriedPaymentId))
+                .then(
+                        expectPublished(
+                                new ConfirmPaymentAuthorization(retriedPaymentId, now.plus(authorizationValidity)),
+                                new PaymentAuthorized(orderReference, retriedPaymentId, paidAt),
+                                new RecordOrderPaymentAuthorization(orderId, retriedPaymentId, paidAt),
+                                new CapturePayment(retriedPaymentId),
+                                new ConfirmPaymentCapture(retriedPaymentId),
+                                new PaymentCaptured(orderReference, retriedPaymentId, paidAt),
+                                new RecordOrderPaymentCapture(orderId, retriedPaymentId, paidAt)),
+                        expectAppended("OrderCompleted", 1),
+                        expectAppended("OrderClosedUnpaid", 0),
+                        expectAppended("PaymentAuthorizationExpired", 0),
+                        outcome -> assertThat(paymentProvider.callsFor(retriedPaymentId))
+                                .contains("capture:%s".formatted(totalPrice)));
     }
 
     @Test

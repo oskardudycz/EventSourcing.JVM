@@ -94,6 +94,23 @@ public class ECommerceDocumentationTests {
         }
 
         @Test
+        public void ordersPaymentsResponsesShowsItsBindingToPaymentsResponses() throws Exception {
+            assertThat(channelDescriptionOf("orders", "orders-payments-responses"))
+                    .contains("payments-responses")
+                    .contains("ecommerce.order.*");
+        }
+
+        @Test
+        public void eachQueueThatReadsAnotherChannelShowsItsBindingAndTheOthersShowNone() throws Exception {
+            assertThat(channelDescriptionOf("orders", "orders-shipments-responses"))
+                    .isEqualTo("Bound to `shipments-responses` with `ecommerce.order.*`.");
+            assertThat(channelDescriptionOf("orders", "orders-shopping_carts-external"))
+                    .isEqualTo("Bound to `shopping_carts-external` with `#`.");
+            assertThat(channelDescriptionOf("orders", "orders-internal")).isEmpty();
+            assertThat(channelDescriptionOf("payments", "payments-requests")).isEmpty();
+        }
+
+        @Test
         public void eachDocumentHasOnlyTheOperationsOfItsModule() throws Exception {
             assertThat(actionsOf("payments"))
                     .isEqualTo(Map.of(
@@ -230,6 +247,13 @@ public class ECommerceDocumentationTests {
             return channels;
         }
 
+        private String channelDescriptionOf(String group, String address) throws Exception {
+            for (var channel : documentOf(group).get("channels").values())
+                if (channel.get("address").asString().equals(address))
+                    return channel.path("description").asString("");
+            throw new AssertionError("No channel " + address);
+        }
+
         private Map<String, Set<String>> actionsOf(String group) throws Exception {
             var document = documentOf(group);
             var actions = new TreeMap<String, Set<String>>();
@@ -323,6 +347,17 @@ public class ECommerceDocumentationTests {
                     .andExpect(jsonPath(
                                     "$.paths['/customers/{customerId}/orders/{orderId}/payments/{paymentId}/checkout-session'].post.operationId")
                             .value("CreateCheckoutSession"));
+        }
+
+        @Test
+        public void cancelingAnOrderIsDocumentedAsAccepted() throws Exception {
+            mvc.perform(get("/v3/api-docs/orders"))
+                    .andExpect(
+                            jsonPath("$.paths['/customers/{customerId}/orders/{orderId}/cancel'].post.responses['202']")
+                                    .exists())
+                    .andExpect(
+                            jsonPath("$.paths['/customers/{customerId}/orders/{orderId}/cancel'].post.responses['200']")
+                                    .doesNotExist());
         }
 
         @Test

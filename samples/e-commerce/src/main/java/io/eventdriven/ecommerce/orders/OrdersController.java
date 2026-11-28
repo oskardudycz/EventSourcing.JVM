@@ -14,6 +14,7 @@ import io.eventdriven.ecommerce.orders.getorderstatus.OrderStatuses;
 import io.eventdriven.ecommerce.payments.Payment;
 import io.eventdriven.ecommerce.payments.PaymentFacade;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -63,7 +64,13 @@ public class OrdersController {
     }
 
     @PostMapping("/{orderId}/cancel")
-    @Operation(operationId = "CancelOrder")
+    @Operation(
+            operationId = "CancelOrder",
+            responses =
+                    @ApiResponse(
+                            responseCode = "202",
+                            description =
+                                    "Accepted. The order decides whether it can still be canceled, and the order page shows the result."))
     public ResponseEntity<Void> cancel(@PathVariable UUID customerId, @PathVariable String orderId) {
         orders.cancelOrder(
                 new CancelOrder(statusOf(customerId, orderId).getOrderId(), Order.CancellationReason.Requested));
