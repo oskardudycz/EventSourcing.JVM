@@ -123,8 +123,9 @@ final class PostgreSQLSubscription {
                     metadata.stream().transactionId(),
                     metadata.stream().logPosition(),
                     () -> handler.accept(envelope));
+        } finally {
+            EventStoreObservations.delivered(context, name, metadata);
         }
-        EventStoreObservations.handled(context, name, metadata);
     }
 
     private List<StoredMessage> nextMessages() throws SQLException {

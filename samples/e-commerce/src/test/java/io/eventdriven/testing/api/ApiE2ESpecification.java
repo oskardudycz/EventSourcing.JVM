@@ -98,6 +98,9 @@ public abstract class ApiE2ESpecification {
 
     public record Attempt(TestRequest request) implements TestStep {}
 
+    /** A step after which the test doesn't wait for the application to catch up, because the step leaves it behind. */
+    public record WithoutCatchingUp(TestStep step) implements TestStep {}
+
     public record TestResponse(HttpStatusCode status, HttpHeaders headers, String body) {
         public JsonNode json() {
             return json.readTree(body);
@@ -193,6 +196,10 @@ public abstract class ApiE2ESpecification {
 
     public static TestStep attempt(TestRequest request) {
         return new Attempt(request);
+    }
+
+    public static TestStep withoutCatchingUp(TestStep step) {
+        return new WithoutCatchingUp(step);
     }
 
     public static TestStep traced(TracedStep step) {
@@ -442,6 +449,9 @@ public abstract class ApiE2ESpecification {
     }
 
     private @Nullable TestResponse run(TestStep step, Set<String> traceIds) {
+        if (step instanceof WithoutCatchingUp(var leavingTheApplicationBehind))
+            return runOnly(leavingTheApplicationBehind, traceIds);
+
         var response = runOnly(step, traceIds);
         whenCaughtUp();
         return response;

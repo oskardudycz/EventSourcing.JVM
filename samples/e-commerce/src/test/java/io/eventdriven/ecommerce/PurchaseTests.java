@@ -50,7 +50,7 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
     private Time time;
 
     @Autowired
-    private PaymentProvider paymentProvider;
+    protected PaymentProvider paymentProvider;
 
     @Autowired
     private Warehouse warehouse;
@@ -59,11 +59,11 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
     private final ProductItem shoes = new ProductItem(UUID.randomUUID(), 2);
     private final double totalPrice = shoes.quantity() * unitPrice;
     private final ShoppingCart.Id cartId = ShoppingCart.Id.of(customerId, 1);
-    private final Order.Id orderId = Order.Id.derivedFrom(cartId.value());
+    protected final Order.Id orderId = Order.Id.derivedFrom(cartId.value());
     private final String orderReference = orderId.value();
-    private final Payment.Id paymentId = Payment.Id.derivedFrom(orderReference);
+    protected final Payment.Id paymentId = Payment.Id.derivedFrom(orderReference);
     private final Payment.Id retriedPaymentId = Payment.Id.derivedFrom(orderReference, 2);
-    private final Shipment.Id shipmentId = Shipment.Id.derivedFrom(orderReference);
+    protected final Shipment.Id shipmentId = Shipment.Id.derivedFrom(orderReference);
     private final Shipment.ProductItem[] shipmentItems = {new Shipment.ProductItem(shoes.productId(), shoes.quantity())
     };
 
@@ -71,7 +71,7 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
     private TestStep[] cartWithShoes;
     private TestStep[] checkedOutCart;
     private TestStep[] orderWithOpenCheckout;
-    private TestStep[] paidOrder;
+    protected TestStep[] paidOrder;
     private TestStep[] sentOrder;
     private TestStep[] orderWithTimedOutPayment;
 
@@ -159,6 +159,25 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                         expectAppended("StockReserved", 1),
                         outcome ->
                                 assertThat(paymentProvider.callsFor(paymentId)).isEmpty());
+    }
+
+    @Test
+    public void cartPaymentAndShipmentCommandsRecordNoOrderMetrics() {
+        given(cartWithShoes)
+                .when(checkOut(customerId, weakETag(0)))
+                .then(
+                        expectMetric(
+                                "eventdriven.command.handle",
+                                Map.of("eventdriven.command.type", "CheckOutShoppingCart"),
+                                1),
+                        expectMetric(
+                                "eventdriven.command.handle",
+                                Map.of("eventdriven.command.type", "AuthorizePayment"),
+                                1),
+                        expectMetric(
+                                "eventdriven.command.handle", Map.of("eventdriven.command.type", "ReserveStock"), 1),
+                        expectMetric("ecommerce.order.revenue", Map.of(), 0),
+                        expectMetric("ecommerce.order.lead.time", Map.of(), 0));
     }
 
     @Test
@@ -419,7 +438,7 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                 Map.of("eventdriven.command.type", commandType, "eventdriven.command.status", "success"));
     }
 
-    private static Expectation expectAppended(String eventType, double count) {
+    protected static Expectation expectAppended(String eventType, double count) {
         return expectMetric("eventdriven.event.appending.count", Map.of("eventdriven.event.type", eventType), count);
     }
 

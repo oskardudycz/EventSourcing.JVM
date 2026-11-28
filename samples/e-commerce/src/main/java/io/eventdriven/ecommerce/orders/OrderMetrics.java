@@ -1,8 +1,6 @@
 package io.eventdriven.ecommerce.orders;
 
-import io.eventdriven.core.eventstore.EventStore;
-import io.eventdriven.core.messaging.MessageEnvelope;
-import io.eventdriven.core.processing.Reactor;
+import io.eventdriven.core.commands.CommandHandlingMetrics;
 import io.eventdriven.ecommerce.orders.OrderEvent.OrderCompleted;
 import io.eventdriven.ecommerce.orders.OrderEvent.OrderConfirmed;
 import io.eventdriven.ecommerce.orders.OrderEvent.OrderPackageSent;
@@ -17,26 +15,23 @@ import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * The business metrics of the orders: the revenue, how long an order takes to be paid, sent and completed, and how
- * many orders are still running or wait for the customer to pay again.
+ * many orders are still running or wait for the customer to pay again. The orders' command handler records them when
+ * it appends the order's events.
  */
-public class OrderMetrics implements Reactor {
+public class OrderMetrics implements CommandHandlingMetrics<OrderEvent> {
     private static final String STAGE = "ecommerce.order.stage";
 
-    private final EventStore eventStore;
     private final DistributionSummary revenue;
     private final Timer paid;
     private final Timer sent;
     private final Timer completed;
 
     public OrderMetrics(
-            EventStore eventStore,
-            MeterRegistry meters,
-            PendingOrders pendingOrders,
-            OrdersAwaitingPayment ordersAwaitingPayment) {
-        this.eventStore = eventStore;
+            MeterRegistry meters, PendingOrders pendingOrders, OrdersAwaitingPayment ordersAwaitingPayment) {
         this.revenue = DistributionSummary.builder("ecommerce.order.revenue")
                 .description("The amounts charged for completed orders")
                 .baseUnit("dollars")
@@ -54,29 +49,27 @@ public class OrderMetrics implements Reactor {
     }
 
     @Override
-    public List<Class<?>> canHandle() {
-        return List.of(OrderConfirmed.class, OrderPackageSent.class, OrderPaymentCaptured.class, OrderCompleted.class);
-    }
-
-    @Override
-    public void handle(MessageEnvelope<Object> envelope) {
-        switch (envelope.message()) {
-            case OrderConfirmed event -> paid.record(sincePlaced(envelope, event.confirmedAt()));
-            case OrderPackageSent event -> sent.record(sincePlaced(envelope, event.sentAt()));
-            case OrderPaymentCaptured event -> revenue.record(event.amount());
-            case OrderCompleted event -> completed.record(sincePlaced(envelope, event.completedAt()));
-            default -> throw new IllegalArgumentException("Unexpected message %s".formatted(envelope.message()));
+    public void appended(String streamId, List<OrderEvent> pastEvents, List<OrderEvent> appendedEvents) {
+        for (var event : appendedEvents) {
+            switch (event) {
+                case OrderConfirmed confirmed ->
+                    paid.record(sincePlaced(pastEvents, appendedEvents, confirmed.confirmedAt()));
+                case OrderPackageSent packageSent ->
+                    sent.record(sincePlaced(pastEvents, appendedEvents, packageSent.sentAt()));
+                case OrderPaymentCaptured captured -> revenue.record(captured.amount());
+                case OrderCompleted orderCompleted ->
+                    completed.record(sincePlaced(pastEvents, appendedEvents, orderCompleted.completedAt()));
+                default -> {}
+            }
         }
     }
 
-    private Duration sincePlaced(MessageEnvelope<Object> envelope, OffsetDateTime at) {
-        if (!(eventStore.read(envelope.metadata().stream().streamId())
-                instanceof EventStore.ReadResult.Success(var events))) return Duration.ZERO;
-
-        return events.stream()
-                .map(MessageEnvelope::message)
+    private static Duration sincePlaced(
+            List<OrderEvent> pastEvents, List<OrderEvent> appendedEvents, OffsetDateTime at) {
+        return Stream.concat(pastEvents.stream(), appendedEvents.stream())
                 .filter(OrderPlaced.class::isInstance)
-                .map(placed -> Duration.between(((OrderPlaced) placed).placedAt(), at))
+                .map(OrderPlaced.class::cast)
+                .map(placed -> Duration.between(placed.placedAt(), at))
                 .findFirst()
                 .orElse(Duration.ZERO);
     }

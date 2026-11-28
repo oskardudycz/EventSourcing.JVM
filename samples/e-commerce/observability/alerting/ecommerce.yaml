@@ -131,7 +131,7 @@ groups:
             datasourceUid: prometheus
             model:
               refId: A
-              expr: 'histogram_quantile(0.95, sum by (le) (rate(eventdriven_subscription_lag_milliseconds_bucket[5m])))'
+              expr: 'max by (eventdriven_subscription_name) (eventdriven_subscription_lag_max_milliseconds)'
               instant: true
               range: false
           - refId: C
@@ -146,9 +146,9 @@ groups:
                     params: [5000]
         noDataState: OK
         execErrState: Error
-        for: 5m
+        for: 1m
         annotations:
-          summary: "The 95th percentile of the time from an append to a subscription handling it is above 5 seconds."
+          summary: "The subscription {{ $labels.eventdriven_subscription_name }} handles, or tries to handle, events more than 5 seconds after their append."
         labels:
           severity: warning
       - uid: dead-letters

@@ -291,6 +291,25 @@ public class ApiE2ESpecificationTests extends ApiE2ESpecification {
     }
 
     @Test
+    public void doesNotWaitForTheSystemToCatchUpAfterAStepThatLeavesItBehindOnPurpose() {
+        var keepEchoing = new AtomicBoolean(true);
+        var bus = (DirectMessageBus) messageBus;
+        bus.subscribe("echoes", Echo.class, echo -> {
+            if (keepEchoing.get()) bus.publishLater(echo, Duration.ofMillis(10));
+        });
+        catchUpTimeout = Duration.ofSeconds(1);
+
+        var startedAt = System.nanoTime();
+
+        try {
+            given().when(withoutCatchingUp(publish(new Echo()))).then();
+            assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(catchUpTimeout);
+        } finally {
+            keepEchoing.set(false);
+        }
+    }
+
+    @Test
     public void expectsTheTraceThatTheWhenStepStarted() {
         given(addProductItem(cartId))
                 .when(confirm(cartId, 1))

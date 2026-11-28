@@ -13,10 +13,13 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.retry.RetryPolicy;
 import org.springframework.core.retry.RetryTemplate;
 
 public class CommandHandler<Id, State, Event> {
+    private static final Logger logger = LoggerFactory.getLogger(CommandHandler.class);
     private static final String COMMAND_TYPE = "eventdriven.command.type";
     private static final String COMMAND_STATUS = "eventdriven.command.status";
     private static final String EVENT_COUNT = "eventdriven.command.event_count";
@@ -36,6 +39,7 @@ public class CommandHandler<Id, State, Event> {
     private final Function<Id, String> mapToStreamId;
     private final Supplier<State> initial;
     private final BiFunction<State, Event, State> evolve;
+    private final CommandHandlingMetrics<Event> metrics;
 
     public CommandHandler(
             EventStore eventStore,
@@ -44,11 +48,23 @@ public class CommandHandler<Id, State, Event> {
             Function<Id, String> mapToStreamId,
             Supplier<State> initial,
             BiFunction<State, Event, State> evolve) {
+        this(eventStore, messageContext, commands, mapToStreamId, initial, evolve, (streamId, past, appended) -> {});
+    }
+
+    public CommandHandler(
+            EventStore eventStore,
+            MessageContext messageContext,
+            Class<?> commands,
+            Function<Id, String> mapToStreamId,
+            Supplier<State> initial,
+            BiFunction<State, Event, State> evolve,
+            CommandHandlingMetrics<Event> metrics) {
         this.eventStore = eventStore;
         this.messageContext = messageContext;
         this.mapToStreamId = mapToStreamId;
         this.initial = initial;
         this.evolve = evolve;
+        this.metrics = metrics;
 
         countAtZero(commands);
     }
@@ -123,6 +139,8 @@ public class CommandHandler<Id, State, Event> {
                                         : toExpectedVersion(version),
                                 newEvents);
 
+                if (newEvents.length > 0) recordMetrics(streamId, events, newEvents);
+
                 observation
                         .highCardinalityKeyValue(STREAM_VERSION_AFTER, String.valueOf(nextVersion))
                         .lowCardinalityKeyValue(COMMAND_STATUS, "success");
@@ -135,6 +153,17 @@ public class CommandHandler<Id, State, Event> {
             } finally {
                 observation.stop();
             }
+        }
+    }
+
+    private void recordMetrics(String streamId, List<MessageEnvelope<Object>> pastEvents, Event[] appendedEvents) {
+        try {
+            metrics.appended(streamId, messagesOf(pastEvents), List.of(appendedEvents));
+        } catch (RuntimeException failure) {
+            logger.warn(
+                    "Recording the metrics of the events appended to {} failed; the events stay stored",
+                    streamId,
+                    failure);
         }
     }
 
@@ -175,15 +204,19 @@ public class CommandHandler<Id, State, Event> {
         };
     }
 
-    @SuppressWarnings("unchecked")
     private State fold(List<MessageEnvelope<Object>> events) {
         var state = initial.get();
 
-        for (var envelope : events) {
-            state = evolve.apply(state, (Event) envelope.message());
+        for (var event : messagesOf(events)) {
+            state = evolve.apply(state, event);
         }
 
         return state;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Event> messagesOf(List<MessageEnvelope<Object>> events) {
+        return events.stream().map(envelope -> (Event) envelope.message()).toList();
     }
 
     private static String typesOf(Object[] events) {
