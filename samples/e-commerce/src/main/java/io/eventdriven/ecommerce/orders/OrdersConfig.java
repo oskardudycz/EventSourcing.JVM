@@ -106,14 +106,16 @@ public class OrdersConfig {
             MessageContext messageContext,
             MessageBus messageBus,
             OrderFacade.PaymentTerms paymentTerms,
-            Supplier<OffsetDateTime> now) {
+            Supplier<OffsetDateTime> now,
+            OrderMetrics orderMetrics) {
         var commandHandler = new CommandHandler<Order.Id, Order, OrderEvent>(
                 eventStore,
                 messageContext,
                 OrderCommand.class,
                 OrderFacade::mapToStreamId,
                 Order::initial,
-                Order::evolve);
+                Order::evolve,
+                orderMetrics);
 
         var facade = new OrderFacade(commandHandler, paymentTerms, now);
 
@@ -151,15 +153,8 @@ public class OrdersConfig {
 
     @Bean
     public OrderMetrics orderMetrics(
-            EventStore eventStore,
-            MessageContext messageContext,
-            PendingOrders pendingOrders,
-            OrdersAwaitingPayment ordersAwaitingPayment) {
-        var orderMetrics = new OrderMetrics(eventStore, messageContext.meters(), pendingOrders, ordersAwaitingPayment);
-
-        eventStore.subscribe("order-metrics", orderMetrics);
-
-        return orderMetrics;
+            MessageContext messageContext, PendingOrders pendingOrders, OrdersAwaitingPayment ordersAwaitingPayment) {
+        return new OrderMetrics(messageContext.meters(), pendingOrders, ordersAwaitingPayment);
     }
 
     @Bean

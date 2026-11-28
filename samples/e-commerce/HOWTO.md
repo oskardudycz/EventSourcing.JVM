@@ -230,7 +230,7 @@ Scroll down to **Business**. It shows the numbers a shop owner asks about: how m
 
 ### See the alert rules
 
-Open **Alerting** › **Alert rules** and choose **List**. The folder **E-Commerce** holds the sample's eight rules. Each says what it watches, such as **Capture failed**: a package left the warehouse, but the provider refused to charge. A rule shows **Normal** while what it watches doesn't happen. **Capture failed**, **Money lost** and **Dead letters** fire at once, because each of them means one customer or one message needs a person. The other rules watch rates, so they show **Pending** first and fire only when the rate stays bad for 2 or 5 minutes, which a single slow moment doesn't do. The [alerts table](./README.md#seeing-what-happens-traces-metrics-and-logs) in the README lists when each one fires.
+Open **Alerting** › **Alert rules** and choose **List**. The folder **E-Commerce** holds the sample's eight rules. Each says what it watches, such as **Capture failed**: a package left the warehouse, but the provider refused to charge. A rule shows **Normal** while what it watches doesn't happen. **Capture failed**, **Money lost** and **Dead letters** fire at once, because each of them means one customer or one message needs a person. The other rules show **Pending** first and fire only when what they watch stays bad: a rate for 2 or 5 minutes, or, for **Views falling behind**, a subscription's lag for 1 minute. A single slow moment doesn't do that. The [alerts table](./README.md#seeing-what-happens-traces-metrics-and-logs) in the README lists when each one fires.
 
 ![The alert rules](./assets/howto/19-grafana-alert-rules.png)
 

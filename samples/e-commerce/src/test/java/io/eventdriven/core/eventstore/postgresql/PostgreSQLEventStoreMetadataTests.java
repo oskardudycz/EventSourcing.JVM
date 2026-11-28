@@ -1,8 +1,8 @@
 package io.eventdriven.core.eventstore.postgresql;
 
 import com.zaxxer.hikari.HikariDataSource;
+import io.eventdriven.core.eventstore.DurableEventStoreMetadataTests;
 import io.eventdriven.core.eventstore.EventStore;
-import io.eventdriven.core.eventstore.EventStoreMetadataTests;
 import io.eventdriven.core.processing.RetryBackOff;
 import io.eventdriven.core.subscriptions.SubscriptionCheckpoints;
 import io.eventdriven.testing.projections.ProjectionsDatabase;
@@ -10,7 +10,7 @@ import java.time.Duration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 
-public class PostgreSQLEventStoreMetadataTests extends EventStoreMetadataTests {
+public class PostgreSQLEventStoreMetadataTests extends DurableEventStoreMetadataTests {
     private static final HikariDataSource dataSource = PostgreSQLTestDatabase.dataSource();
 
     private final PostgreSQLEventStore eventStore = new PostgreSQLEventStore(

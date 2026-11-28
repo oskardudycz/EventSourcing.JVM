@@ -180,7 +180,7 @@ public class InMemoryEventStore implements EventStore {
                                                     .getSimpleName()),
                                     envelope.metadata())) {
                                 subscriber.handler.accept(envelope);
-                                EventStoreObservations.handled(context, subscriber.name, envelope.metadata());
+                                EventStoreObservations.delivered(context, subscriber.name, envelope.metadata());
                                 subscriber.progress.handled(new Checkpoint(0, position));
                             }
                         } catch (RuntimeException e) {

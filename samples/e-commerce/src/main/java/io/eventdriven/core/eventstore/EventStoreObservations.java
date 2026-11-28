@@ -110,8 +110,8 @@ public final class EventStoreObservations {
         lagOf(context, subscription);
     }
 
-    /** Records how long after its append the subscription handled the event. */
-    public static void handled(MessageContext context, String subscription, MessageMetadata metadata) {
+    /** Records how long after its append the event reached the subscription. */
+    public static void delivered(MessageContext context, String subscription, MessageMetadata metadata) {
         var lag = Duration.between(metadata.stream().appendedAt(), Instant.now());
         lagOf(context, subscription).record(lag.isNegative() ? Duration.ZERO : lag);
     }

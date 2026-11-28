@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
@@ -229,17 +230,49 @@ public final class GrafanaApi {
 
     /** The alert rule with this title fires, as Grafana evaluates it on the metrics that reached Prometheus. */
     public Expectation expectAlertFiring(String title) {
-        return outcome -> await().atMost(INGESTION).untilAsserted(() -> {
-            var states = new ArrayList<String>();
-            get("/api/prometheus/grafana/api/v1/rules")
-                    .path("data")
-                    .path("groups")
-                    .forEach(group -> group.path("rules").forEach(rule -> {
-                        if (rule.path("name").asString().equals(title))
-                            states.add(rule.path("state").asString());
-                    }));
-            assertThat(states).as("States of the alert rule %s", title).contains("firing");
-        });
+        return expectAlertFiring(title, Map.of(), INGESTION);
+    }
+
+    /** An alert of the rule with this title and these labels fires within the time. */
+    public Expectation expectAlertFiring(String title, Map<String, String> labels, Duration within) {
+        return outcome -> await().atMost(within)
+                .pollInterval(Duration.ofSeconds(1))
+                .untilAsserted(() -> assertThat(alertStatesOf(title, labels))
+                        .as("States of the alerts of %s with %s", title, labels)
+                        .anyMatch(GrafanaApi::isFiring));
+    }
+
+    /** No alert of the rule with this title and these labels fires any more within the time. */
+    public Expectation expectAlertResolved(String title, Map<String, String> labels, Duration within) {
+        return outcome -> await().atMost(within)
+                .pollInterval(Duration.ofSeconds(1))
+                .untilAsserted(() -> assertThat(alertStatesOf(title, labels))
+                        .as("States of the alerts of %s with %s", title, labels)
+                        .noneMatch(GrafanaApi::isFiring));
+    }
+
+    private List<String> alertStatesOf(String title, Map<String, String> labels) {
+        var states = new ArrayList<String>();
+        get("/api/prometheus/grafana/api/v1/rules")
+                .path("data")
+                .path("groups")
+                .forEach(group -> group.path("rules").forEach(rule -> {
+                    if (!rule.path("name").asString().equals(title)) return;
+
+                    rule.path("alerts").forEach(alert -> {
+                        if (labels.entrySet().stream()
+                                .allMatch(label -> alert.path("labels")
+                                        .path(label.getKey())
+                                        .asString()
+                                        .equals(label.getValue())))
+                            states.add(alert.path("state").asString());
+                    });
+                }));
+        return states;
+    }
+
+    private static boolean isFiring(String state) {
+        return state.toLowerCase(Locale.ROOT).startsWith("alerting");
     }
 
     /** Every query of every dashboard is valid PromQL. A server error of Grafana is asked again. */
@@ -298,6 +331,32 @@ public final class GrafanaApi {
                                 .as("Data of the panel %s on %s", title, dashboardUid)
                                 .isNotEmpty());
         };
+    }
+
+    /** Each query of the panel shows data, not only one of them. */
+    public Expectation expectEachQueryShowing(String dashboardUid, String panelTitle) {
+        return outcome -> {
+            for (var query : queriesOf(dashboardUid, panelTitle))
+                await().atMost(INGESTION)
+                        .untilAsserted(() -> assertThat(prometheus(query).stream()
+                                        .filter(result -> isPositive(
+                                                result.path("value").path(1).asString())))
+                                .as("Data of the query %s of the panel %s on %s", query, panelTitle, dashboardUid)
+                                .isNotEmpty());
+        };
+    }
+
+    private List<String> queriesOf(String dashboardUid, String panelTitle) {
+        var queries = new ArrayList<String>();
+        panels(dashboardUid).stream()
+                .filter(panel -> panel.path("title").asString().equals(panelTitle))
+                .forEach(panel -> panel.path("targets")
+                        .forEach(target -> queries.add(
+                                withConcreteRanges(target.path("expr").asString()))));
+        assertThat(queries)
+                .as("Queries of the panel %s on %s", panelTitle, dashboardUid)
+                .isNotEmpty();
+        return queries;
     }
 
     public List<String> dashboardTitles() {

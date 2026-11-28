@@ -2,8 +2,8 @@ package io.eventdriven.core.eventstore.kurrentdb;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.eventdriven.core.eventstore.DurableEventStoreMetadataTests;
 import io.eventdriven.core.eventstore.EventStore;
-import io.eventdriven.core.eventstore.EventStoreMetadataTests;
 import io.eventdriven.core.processing.RetryBackOff;
 import io.eventdriven.core.subscriptions.SubscriptionCheckpoints;
 import io.eventdriven.testing.TestDatabases;
@@ -19,7 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-public class KurrentDBEventStoreMetadataTests extends EventStoreMetadataTests {
+public class KurrentDBEventStoreMetadataTests extends DurableEventStoreMetadataTests {
     private final KurrentDBClient client =
             KurrentDBClient.create(KurrentDBConnectionString.parseOrThrow(TestDatabases.kurrentDBConnectionString()));
     private final KurrentDBEventStore eventStore = new KurrentDBEventStore(

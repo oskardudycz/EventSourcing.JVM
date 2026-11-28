@@ -159,9 +159,10 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
                                 name,
                                 metadata.stream().logPosition(),
                                 () -> handler.accept(new MessageEnvelope<>(event, metadata)));
+                    } finally {
+                        EventStoreObservations.delivered(context, name, metadata);
                     }
 
-                    EventStoreObservations.handled(context, name, metadata);
                     progress.handled(metadata.stream().checkpoint());
                 },
                 backOff,

@@ -749,7 +749,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (eventdriven_subscription_name) (eventdriven_subscription_lag_milliseconds_max)",
+          "expr": "max by (eventdriven_subscription_name) (eventdriven_subscription_lag_max_milliseconds)",
           "legendFormat": "max {{eventdriven_subscription_name}}",
           "range": true,
           "instant": false

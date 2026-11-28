@@ -22,7 +22,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.LoggerConfig;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 
 public class CommandHandlerTests {
@@ -39,6 +47,16 @@ public class CommandHandlerTests {
             CommandHandlerTests::mapToStreamId,
             Counter::initial,
             Counter::evolve);
+
+    private final RecordingMetrics metrics = new RecordingMetrics();
+    private final CommandHandler<UUID, Counter, CounterEvent> measuredHandler = new CommandHandler<>(
+            eventStore,
+            messageContext,
+            CounterCommand.class,
+            CommandHandlerTests::mapToStreamId,
+            Counter::initial,
+            Counter::evolve,
+            metrics);
 
     private final UUID counterId = UUID.randomUUID();
 
@@ -332,6 +350,118 @@ public class CommandHandlerTests {
         assertThat(commandSpans().getLast().getParentSpanId()).isEqualTo(step.getSpanId());
     }
 
+    @Test
+    public void handlingWithoutMetricsReturnsTheVersion() {
+        handler.handle(counterId, new CounterCommand.Open("clicks"), this::decide);
+
+        var version = handler.handle(counterId, new CounterCommand.Increment(3), this::decide);
+
+        assertThat(version).isEqualTo(1);
+    }
+
+    @Test
+    public void metricsGetTheAppendedEventsOnceAfterTheAppend() {
+        var version = measuredHandler.handle(counterId, new CounterCommand.Open("clicks"), this::decide);
+
+        assertThat(version).isEqualTo(0);
+        assertThat(metrics.calls())
+                .containsExactly(new RecordingMetrics.Call(
+                        mapToStreamId(counterId), List.of(), List.of(new CounterEvent.Opened("clicks"))));
+    }
+
+    @Test
+    public void metricsGetTheEventsReadBeforeDeciding() {
+        measuredHandler.handle(counterId, new CounterCommand.Open("clicks"), this::decide);
+        measuredHandler.handle(counterId, new CounterCommand.Increment(1), this::decide);
+        metrics.calls().clear();
+
+        measuredHandler.handle(counterId, new CounterCommand.Increment(2), this::decide);
+
+        assertThat(metrics.calls())
+                .containsExactly(new RecordingMetrics.Call(
+                        mapToStreamId(counterId),
+                        List.of(new CounterEvent.Opened("clicks"), new CounterEvent.Incremented(1)),
+                        List.of(new CounterEvent.Incremented(2))));
+    }
+
+    @Test
+    public void aCommandThatDecidesNoEventsRecordsNoMetrics() {
+        measuredHandler.handle(counterId, new CounterCommand.Open("clicks"), this::decide);
+        metrics.calls().clear();
+
+        measuredHandler.handle(counterId, new CounterCommand.Open("clicks"), this::decide);
+        measuredHandler.handle(counterId, 0, new CounterCommand.Increment(0), this::decide);
+
+        assertThat(metrics.calls()).isEmpty();
+    }
+
+    @Test
+    public void aRetriedConflictRecordsTheMetricsOnce() {
+        measuredHandler.handle(counterId, new CounterCommand.Open("clicks"), this::decide);
+        metrics.calls().clear();
+        eventStore.competeBeforeTheNextAppends(2);
+
+        measuredHandler.handle(counterId, new CounterCommand.Increment(10), this::decide);
+
+        assertThat(metrics.calls())
+                .containsExactly(new RecordingMetrics.Call(
+                        mapToStreamId(counterId),
+                        List.of(
+                                new CounterEvent.Opened("clicks"),
+                                new CounterEvent.Incremented(1),
+                                new CounterEvent.Incremented(1)),
+                        List.of(new CounterEvent.Incremented(10))));
+    }
+
+    @Test
+    public void aFailedAppendRecordsNoMetrics() {
+        var unavailableStore = new UnavailableForAppendsEventStore(inMemoryEventStore);
+        var handlerOfUnavailableStore = new CommandHandler<UUID, Counter, CounterEvent>(
+                unavailableStore,
+                messageContext,
+                CounterCommand.class,
+                CommandHandlerTests::mapToStreamId,
+                Counter::initial,
+                Counter::evolve,
+                metrics);
+
+        assertThatThrownBy(() ->
+                        handlerOfUnavailableStore.handle(counterId, new CounterCommand.Open("clicks"), this::decide))
+                .hasMessageContaining("The event store is down");
+
+        assertThat(metrics.calls()).isEmpty();
+    }
+
+    @Test
+    public void aFailingMetricsCallDoesNotFailACommandWhoseEventsAreStored() {
+        var logged = captureWarnings();
+        var handlerWithFailingMetrics = new CommandHandler<UUID, Counter, CounterEvent>(
+                eventStore,
+                messageContext,
+                CounterCommand.class,
+                CommandHandlerTests::mapToStreamId,
+                Counter::initial,
+                Counter::evolve,
+                (streamId, pastEvents, appendedEvents) -> {
+                    throw new IllegalStateException("The meter registry is down");
+                });
+
+        try {
+            var version = handlerWithFailingMetrics.handle(counterId, new CounterCommand.Open("clicks"), this::decide);
+
+            assertThat(version).isEqualTo(0);
+            assertThat(eventsIn(counterId)).containsExactly(new CounterEvent.Opened("clicks"));
+            assertThat(handledCount("Open", "success")).isEqualTo(1);
+            assertThat(handledCount("Open", "failure")).isEqualTo(0);
+            assertThat(logged)
+                    .singleElement()
+                    .asString()
+                    .contains("WARN", mapToStreamId(counterId), "The meter registry is down");
+        } finally {
+            stopCapturing();
+        }
+    }
+
     private List<SpanData> commandSpans() {
         return tracing.finishedSpans().stream()
                 .filter(span -> span.getName().equals("command.handle"))
@@ -342,6 +472,41 @@ public class CommandHandlerTests {
         var attributes = new HashMap<String, String>();
         span.getAttributes().forEach((key, value) -> attributes.put(key.getKey(), String.valueOf(value)));
         return attributes;
+    }
+
+    private static final String CAPTURE = "command-handler-warnings";
+
+    private List<String> captureWarnings() {
+        var logged = new CopyOnWriteArrayList<String>();
+        var capture = new AbstractAppender(CAPTURE, null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(LogEvent event) {
+                if (event.getLoggerName().equals(CommandHandler.class.getName()))
+                    logged.add("%s %s %s"
+                            .formatted(
+                                    event.getLevel(),
+                                    event.getMessage().getFormattedMessage(),
+                                    event.getThrown() == null
+                                            ? ""
+                                            : event.getThrown().getMessage()));
+            }
+        };
+        capture.start();
+        commandHandlerLoggerConfig().addAppender(capture, Level.WARN, null);
+        return logged;
+    }
+
+    private void stopCapturing() {
+        var loggerConfig = commandHandlerLoggerConfig();
+        var capture = loggerConfig.getAppenders().get(CAPTURE);
+        loggerConfig.removeAppender(CAPTURE);
+        if (capture != null) capture.stop();
+    }
+
+    private static LoggerConfig commandHandlerLoggerConfig() {
+        return ((LoggerContext) LogManager.getContext(false))
+                .getConfiguration()
+                .getLoggerConfig(CommandHandler.class.getName());
     }
 
     private CounterEvent[] decide(CounterCommand command, Counter state) {
@@ -404,6 +569,32 @@ public class CommandHandlerTests {
                 case CounterEvent.Incremented incremented ->
                     new Counter(state.name(), state.total() + incremented.by());
             };
+        }
+    }
+
+    static class RecordingMetrics implements CommandHandlingMetrics<CounterEvent> {
+        record Call(String streamId, List<CounterEvent> pastEvents, List<CounterEvent> appendedEvents) {}
+
+        private final List<Call> calls = new ArrayList<>();
+
+        List<Call> calls() {
+            return calls;
+        }
+
+        @Override
+        public void appended(String streamId, List<CounterEvent> pastEvents, List<CounterEvent> appendedEvents) {
+            calls.add(new Call(streamId, List.copyOf(pastEvents), List.copyOf(appendedEvents)));
+        }
+    }
+
+    static class UnavailableForAppendsEventStore extends CompetingWriterEventStore {
+        UnavailableForAppendsEventStore(EventStore store) {
+            super(store);
+        }
+
+        @Override
+        public AppendResult append(String streamId, ExpectedStreamVersion expectedVersion, Object... events) {
+            return new AppendResult.UnexpectedFailure(new IllegalStateException("The event store is down"));
         }
     }
 
