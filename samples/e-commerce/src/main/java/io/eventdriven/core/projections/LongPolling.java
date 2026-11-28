@@ -14,7 +14,8 @@ import java.util.function.Supplier;
  */
 public final class LongPolling {
     public static final Duration DEADLINE = Duration.ofSeconds(1);
-    private static final Duration DELAY = Duration.ofMillis(100);
+    private static final Duration DELAY = Duration.ofMillis(10);
+    private static final Duration MAX_DELAY = Duration.ofMillis(50);
 
     private LongPolling() {}
 
@@ -40,7 +41,7 @@ public final class LongPolling {
 
             if (found.filter(isReady).isPresent() || remaining <= 0) return found;
 
-            var delay = (DELAY.toNanos() << Math.min(attempt, 10))
+            var delay = Math.min(DELAY.toNanos() << Math.min(attempt, 10), MAX_DELAY.toNanos())
                     + ThreadLocalRandom.current().nextLong(DELAY.toNanos());
 
             try {

@@ -9,6 +9,7 @@ import io.eventdriven.ecommerce.shoppingcarts.getcart.Cart;
 import io.eventdriven.ecommerce.shoppingcarts.getcart.Carts;
 import io.eventdriven.ecommerce.shoppingcarts.productitems.ProductItem;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.net.URI;
 import java.util.NoSuchElementException;
@@ -73,7 +74,13 @@ public class ShoppingCartsController {
     }
 
     @PostMapping("/checkout")
-    @Operation(operationId = "CheckOutShoppingCart")
+    @Operation(
+            operationId = "CheckOutShoppingCart",
+            responses =
+                    @ApiResponse(
+                            responseCode = "202",
+                            description =
+                                    "Accepted. The orders module places the order, and the Location header points to its status."))
     public ResponseEntity<?> checkOut(
             @PathVariable UUID customerId, @RequestHeader(HttpHeaders.IF_MATCH) String ifMatch) {
         var cartId = currentCartOf(customerId);

@@ -38,6 +38,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
@@ -232,8 +233,8 @@ public class PostgreSQLEventStore implements EventStore, AutoCloseable {
         if (!subscriptionNames.add(name))
             throw new IllegalArgumentException("Subscription name '%s' is already in use".formatted(name));
 
-        var subscription =
-                new PostgreSQLSubscription(dataSource, name, types, handler, context, serializer, checkpoints, backOff);
+        var subscription = new PostgreSQLSubscription(
+                dataSource, name, types, handler, context, serializer, checkpoints, backOff, failedAfterAttempts);
         subscriptions.add(subscription);
         catchUp.subscribed(
                 types.stream()
@@ -418,6 +419,7 @@ public class PostgreSQLEventStore implements EventStore, AutoCloseable {
     private final MessageSerializer serializer;
     private final SubscriptionCheckpoints checkpoints;
     private final BackOff backOff;
+    private final int failedAfterAttempts;
     private final Set<String> subscriptionNames = ConcurrentHashMap.newKeySet();
     private final List<PostgreSQLSubscription> subscriptions = new CopyOnWriteArrayList<>();
     private final SubscriptionsCatchUp catchUp = new SubscriptionsCatchUp();
@@ -433,8 +435,9 @@ public class PostgreSQLEventStore implements EventStore, AutoCloseable {
             MessageSerializer serializer,
             SubscriptionCheckpoints checkpoints,
             BackOff backOff,
+            int failedAfterAttempts,
             Duration pollInterval) {
-        this(dataSource, null, context, serializer, checkpoints, backOff, pollInterval);
+        this(dataSource, null, context, serializer, checkpoints, backOff, failedAfterAttempts, pollInterval);
     }
 
     public static PostgreSQLEventStore connectingTo(
@@ -445,6 +448,7 @@ public class PostgreSQLEventStore implements EventStore, AutoCloseable {
             MessageSerializer serializer,
             SubscriptionCheckpoints checkpoints,
             BackOff backOff,
+            int failedAfterAttempts,
             Duration pollInterval) {
         var dataSource = new HikariDataSource();
         dataSource.setJdbcUrl(url);
@@ -452,7 +456,7 @@ public class PostgreSQLEventStore implements EventStore, AutoCloseable {
         dataSource.setPassword(password);
 
         return new PostgreSQLEventStore(
-                dataSource, dataSource, context, serializer, checkpoints, backOff, pollInterval);
+                dataSource, dataSource, context, serializer, checkpoints, backOff, failedAfterAttempts, pollInterval);
     }
 
     private PostgreSQLEventStore(
@@ -462,6 +466,7 @@ public class PostgreSQLEventStore implements EventStore, AutoCloseable {
             MessageSerializer serializer,
             SubscriptionCheckpoints checkpoints,
             BackOff backOff,
+            int failedAfterAttempts,
             Duration pollInterval) {
         this.dataSource = dataSource;
         this.ownedDataSource = ownedDataSource;
@@ -469,6 +474,7 @@ public class PostgreSQLEventStore implements EventStore, AutoCloseable {
         this.serializer = serializer;
         this.checkpoints = checkpoints;
         this.backOff = backOff;
+        this.failedAfterAttempts = failedAfterAttempts;
 
         createSchema();
         poller.scheduleWithFixedDelay(
@@ -493,7 +499,7 @@ public class PostgreSQLEventStore implements EventStore, AutoCloseable {
     }
 
     @Override
-    public void whenCaughtUp(Duration timeout) {
-        catchUp.whenCaughtUp(timeout);
+    public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
+        return catchUp.whenCaughtUp(timeout, which);
     }
 }

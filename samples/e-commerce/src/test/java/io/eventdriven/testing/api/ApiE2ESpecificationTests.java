@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.HttpStatus.*;
 
+import io.eventdriven.core.eventstore.inmemory.InMemoryEventStore;
 import io.eventdriven.core.messaging.MessageEnvelope;
 import io.eventdriven.core.messaging.MessageMetadata;
 import io.eventdriven.core.messaging.MessageSource;
 import io.eventdriven.testing.messaging.DirectMessageBus;
+import io.eventdriven.testing.messaging.TestMessages;
 import io.eventdriven.testing.tracing.TestTracing;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.tracing.Span;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +37,9 @@ import org.springframework.web.bind.annotation.*;
 
 public class ApiE2ESpecificationTests extends ApiE2ESpecification {
     private final UUID cartId = UUID.randomUUID();
+    private final InMemoryEventStore cartViews = new InMemoryEventStore(
+            TestTracing.untraced(), TestMessages.serializerTrustingPackageOf(ApiE2ESpecificationTests.class), 1);
+    private final List<String> cartTotals = new CopyOnWriteArrayList<>();
     private UUID aboutCart;
 
     private final TestStep[] cartWithTwoProducts = {addProductItem(cartId), publish(new ProductItemAdded(cartId))};
@@ -43,6 +49,7 @@ public class ApiE2ESpecificationTests extends ApiE2ESpecification {
         var tracing = new TestTracing();
         var bus = new DirectMessageBus();
         messageBus = bus;
+        catchingUp = List.of(bus, cartViews);
         spans = tracing.spans();
         meters = tracing.meters();
         restTestClient = RestTestClient.bindToController(
@@ -234,7 +241,7 @@ public class ApiE2ESpecificationTests extends ApiE2ESpecification {
 
     private static Outcome outcomeWith(
             List<MessageEnvelope<Object>> published, List<MessageEnvelope<Object>> appended) {
-        return new Outcome(null, published, appended, List::of, (name, tags) -> 0.0);
+        return new Outcome(null, published, appended, List::of, (name, tags) -> 0.0, List.of());
     }
 
     private static MessageEnvelope<Object> published(
@@ -293,7 +300,63 @@ public class ApiE2ESpecificationTests extends ApiE2ESpecification {
     }
 
     @Test
-    public void doesNotWaitForTheSystemToCatchUpAfterAStepThatLeavesItBehindOnPurpose() {
+    public void anUnexpectedFailedSubscriptionFailsTheTestWithItsCause() {
+        cartViews.subscribe("cart-views", List.of(CartBroken.class), envelope -> {
+            throw new IllegalStateException("the view is down");
+        });
+
+        assertThatThrownBy(() -> given().when(breakTheCartViews()).then())
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("'cart-views' is failed on the message at Checkpoint[")
+                .hasMessageContaining("the view is down")
+                .hasRootCauseMessage("the view is down");
+    }
+
+    @Test
+    public void anUnexpectedFailedSubscriptionFailsTheTestRightAfterAGivenStep() {
+        cartViews.subscribe("cart-views", List.of(CartBroken.class), envelope -> {
+            throw new IllegalStateException("the view is down");
+        });
+
+        assertThatThrownBy(
+                        () -> given(breakTheCartViews()).when(getCart(cartId)).then(expectFailed("cart-views")))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("After a given step")
+                .hasMessageContaining("'cart-views' is failed");
+    }
+
+    @Test
+    public void anExpectedFailedSubscriptionPasses() {
+        cartViews.subscribe("cart-views", List.of(CartBroken.class), envelope -> {
+            throw new IllegalStateException("the view is down");
+        });
+
+        given().when(breakTheCartViews()).then(expectFailed("cart-views"));
+    }
+
+    @Test
+    public void expectingAFailedSubscriptionFailsWhenItCaughtUp() {
+        cartViews.subscribe("cart-views", List.of(CartBroken.class), envelope -> {});
+
+        assertThatThrownBy(() -> given().when(breakTheCartViews()).then(expectFailed("cart-views")))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("'cart-views'")
+                .hasMessageContaining("caught up");
+    }
+
+    @Test
+    public void theWaitCanBeLimitedToNamedSubscriptions() {
+        cartViews.subscribe("cart-views", List.of(CartBroken.class), envelope -> {
+            throw new IllegalStateException("the view is down");
+        });
+        cartViews.subscribe("cart-totals", List.of(CartBroken.class), envelope -> cartTotals.add("broken"));
+
+        given().when(waitingOnlyFor(breakTheCartViews(), "cart-totals"))
+                .then(outcome -> assertThat(cartTotals).containsExactly("broken"));
+    }
+
+    @Test
+    public void theWaitCanBeTurnedOff() {
         var keepEchoing = new AtomicBoolean(true);
         var bus = (DirectMessageBus) messageBus;
         bus.subscribe("echoes", Echo.class, echo -> {
@@ -304,7 +367,7 @@ public class ApiE2ESpecificationTests extends ApiE2ESpecification {
         var startedAt = System.nanoTime();
 
         try {
-            given().when(withoutCatchingUp(publish(new Echo()))).then();
+            given().when(waitingForNothing(publish(new Echo()))).then();
             assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(catchUpTimeout);
         } finally {
             keepEchoing.set(false);
@@ -579,6 +642,12 @@ public class ApiE2ESpecificationTests extends ApiE2ESpecification {
     record ConfirmCart(UUID cartId) {}
 
     record Echo() {}
+
+    record CartBroken(UUID cartId) {}
+
+    private TestAction breakTheCartViews() {
+        return () -> cartViews.append("Cart-" + cartId, new CartBroken(cartId));
+    }
 
     record CartConfirmed(UUID cartId, int productItemsCount) {}
 

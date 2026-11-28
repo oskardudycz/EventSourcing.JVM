@@ -399,6 +399,28 @@ public class ECommerceDocumentationTests {
         }
 
         @Test
+        public void retryingAPaymentIsDocumentedAsAccepted() throws Exception {
+            mvc.perform(get("/v3/api-docs/orders"))
+                    .andExpect(jsonPath(
+                                    "$.paths['/customers/{customerId}/orders/{orderId}/retry-payment'].post.responses['202']")
+                            .exists())
+                    .andExpect(jsonPath(
+                                    "$.paths['/customers/{customerId}/orders/{orderId}/retry-payment'].post.responses['200']")
+                            .doesNotExist());
+        }
+
+        @Test
+        public void checkingOutACartIsDocumentedAsAccepted() throws Exception {
+            mvc.perform(get("/v3/api-docs/shopping_carts"))
+                    .andExpect(jsonPath(
+                                    "$.paths['/customers/{customerId}/shopping-carts/current/checkout'].post.responses['202']")
+                            .exists())
+                    .andExpect(jsonPath(
+                                    "$.paths['/customers/{customerId}/shopping-carts/current/checkout'].post.responses['200']")
+                            .doesNotExist());
+        }
+
+        @Test
         public void readsAreQueriesAndChangesAreCommandsForEventCatalog() throws Exception {
             mvc.perform(get("/v3/api-docs/shopping_carts"))
                     .andExpect(jsonPath(

@@ -16,6 +16,7 @@ import io.eventdriven.core.messaging.RoutingTarget;
 import io.eventdriven.core.messaging.UnreadableMessageException;
 import io.eventdriven.core.messaging.versioning.MessageSerializer;
 import io.eventdriven.core.processing.MessageProcessor;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import java.nio.charset.StandardCharsets;
@@ -37,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.apache.kafka.clients.CommonClientConfigs;
 import org.apache.kafka.clients.admin.Admin;
@@ -88,12 +90,12 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
     public static final String TYPE_ID = DefaultJacksonJavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME;
 
     public static final String DEAD_LETTERED = "messaging.dead_lettered";
+    public static final String ROUTING_FAILED = "messaging.routing.failed";
     private static final List<String> TRACE_CONTEXT_HEADERS = List.of("traceparent", "tracestate");
 
     private static final int PARTITIONS = 3;
     private static final int REPLICAS = 1;
     private static final String ALL_MESSAGES = "#";
-    private static final long ROUTING_RETRY_INTERVAL_MILLIS = 1000;
     private static final Duration CATCH_UP_CHECK_INTERVAL = Duration.ofMillis(50);
     private static final Duration STOP_TIMEOUT = Duration.ofSeconds(30);
 
@@ -101,7 +103,9 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
             MessageFailureStrategy strategy,
             BackOff backOff,
             MeterRegistry meters,
-            KafkaTemplate<String, byte[]> deadLetterTemplate) {}
+            KafkaTemplate<String, byte[]> deadLetterTemplate,
+            Duration routingRetryInterval,
+            int routingFailedAfterAttempts) {}
 
     private final MessageContext context;
     private final ObservationRegistry observations;
@@ -125,6 +129,7 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
     private final List<ConcurrentMessageListenerContainer<String, byte[]>> containers = new CopyOnWriteArrayList<>();
     private final List<ConcurrentMessageListenerContainer<String, byte[]>> routingContainers =
             new CopyOnWriteArrayList<>();
+    private final Map<String, RoutingAttempts> routingAttempts = new ConcurrentHashMap<>();
     private volatile boolean running;
 
     public KafkaMessageBus(
@@ -277,17 +282,35 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
     }
 
     @Override
-    public void whenCaughtUp(Duration timeout) {
-        if (!running) return;
+    public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
+        if (!running) return List.of();
 
         var deadline = Instant.now().plus(timeout);
+        var failedAttemptsBefore = routingAttempts.entrySet().stream()
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey, entry -> entry.getValue().failedAttempts()));
+        var routing = routingContainers.stream()
+                .filter(container -> which.test(container.getGroupId()))
+                .toList();
 
-        whenCaughtUp(routingContainers, deadline);
+        whenCaughtUp(routing, failedAttemptsBefore, deadline);
         whenCaughtUp(
                 containers.stream()
                         .filter(container -> !routingContainers.contains(container))
+                        .filter(container -> which.test(container.getGroupId()))
                         .toList(),
+                failedAttemptsBefore,
                 deadline);
+
+        return routing.stream()
+                .flatMap(container -> failuresOf(container.getGroupId(), failedAttemptsBefore).stream())
+                .toList();
+    }
+
+    private List<Failed> failuresOf(String group, Map<String, Long> failedAttemptsBefore) {
+        var attempts = routingAttempts.get(group);
+
+        return attempts == null ? List.of() : attempts.failuresAfter(failedAttemptsBefore.getOrDefault(group, 0L));
     }
 
     @Override
@@ -374,6 +397,14 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
     }
 
     private void addRoutingContainer(String queue, String channel, String routingPattern) {
+        var group = "%s-%s-routing".formatted(queue, channel);
+        var attempts = new RoutingAttempts(group, failures.routingFailedAfterAttempts());
+        routingAttempts.put(group, attempts);
+        Gauge.builder(ROUTING_FAILED, attempts, each -> each.isFailed() ? 1 : 0)
+                .description("1 while a routing container is failed on a message it keeps retrying, 0 otherwise")
+                .tag("messaging.consumer.group.name", group)
+                .register(failures.meters());
+
         MessageListener<String, byte[]> listener = record -> {
             if (!RoutingPattern.matches(routingPattern, record.key())) return;
 
@@ -381,7 +412,9 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
                 send(
                         routingTemplate,
                         new ProducerRecord<>(queue, null, record.key(), record.value(), record.headers()));
+                attempts.routed(record);
             } catch (RuntimeException e) {
+                attempts.failed(record, e);
                 logger.error(
                         "Routing a message with key '{}' from channel '{}' to queue '{}' failed; it will be retried",
                         record.key(),
@@ -392,9 +425,9 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
             }
         };
 
-        var container = container("%s-%s-routing".formatted(queue, channel), channel, listener);
+        var container = container(group, channel, listener);
         container.setCommonErrorHandler(new DefaultErrorHandler(
-                new FixedBackOff(ROUTING_RETRY_INTERVAL_MILLIS, FixedBackOff.UNLIMITED_ATTEMPTS)));
+                new FixedBackOff(failures.routingRetryInterval().toMillis(), FixedBackOff.UNLIMITED_ATTEMPTS)));
         routingContainers.add(container);
         register(container);
     }
@@ -499,10 +532,14 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
         if (running) container.start();
     }
 
-    // A consumer has caught up when its group's committed offsets reach the end offsets taken at the start of the wait.
+    // A consumer has caught up when its group's committed offsets reach the end offsets taken at the start of the wait,
+    // or when it failed again during the wait on a message it is failed on.
     // Kafka has no push notification for that, so the check is retried after a short delay until the deadline.
     // One request reads the end offsets of every topic and one reads the committed offsets of every group.
-    private void whenCaughtUp(List<ConcurrentMessageListenerContainer<String, byte[]>> containers, Instant deadline) {
+    private void whenCaughtUp(
+            List<ConcurrentMessageListenerContainer<String, byte[]>> containers,
+            Map<String, Long> failedAttemptsBefore,
+            Instant deadline) {
         if (containers.isEmpty()) return;
 
         var topicsByGroup = containers.stream()
@@ -520,7 +557,9 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
 
         try {
             checks.invoke(() -> {
-                var behind = groupsBehind(catchUpClient, topicsByGroup, endOffsets);
+                var behind = groupsBehind(catchUpClient, topicsByGroup, endOffsets).stream()
+                        .filter(group -> failuresOf(group, failedAttemptsBefore).isEmpty())
+                        .toList();
                 if (!behind.isEmpty())
                     throw new NotCaughtUpException(behind.getFirst(), topicsByGroup.get(behind.getFirst()));
             });

@@ -63,7 +63,7 @@ public abstract class EventStoreMetadataTests {
         }
 
         assertThat(readMetadata(streamId).getFirst().customerId()).isEqualTo("customer-1");
-        await().atMost(Duration.ofSeconds(10)).until(() -> !delivered.isEmpty());
+        eventStore().whenCaughtUp();
         assertThat(delivered.getFirst().metadata().customerId()).isEqualTo("customer-1");
     }
 
@@ -78,8 +78,8 @@ public abstract class EventStoreMetadataTests {
             eventStore().append(streamId, new Opened("cart"));
         }
 
-        await().atMost(Duration.ofSeconds(10))
-                .untilAsserted(() -> assertThat(readMetadata(otherStreamId)).hasSize(1));
+        eventStore().whenCaughtUp();
+        assertThat(readMetadata(otherStreamId)).hasSize(1);
         assertThat(readMetadata(otherStreamId).getFirst().customerId()).isEqualTo("customer-1");
     }
 
@@ -138,7 +138,7 @@ public abstract class EventStoreMetadataTests {
 
         eventStore().append(streamId, new Opened("cart"));
 
-        await().atMost(Duration.ofSeconds(10)).until(() -> !delivered.isEmpty());
+        eventStore().whenCaughtUp();
         assertThat(delivered.getFirst().metadata().messageId())
                 .isEqualTo(readMetadata(streamId).getFirst().messageId());
     }
@@ -181,10 +181,9 @@ public abstract class EventStoreMetadataTests {
 
         eventStore().append(streamId, new Opened("cart"));
 
-        await().atMost(Duration.ofSeconds(10)).until(() -> !received.isEmpty());
+        eventStore().whenCaughtUp();
         var handled = received.getFirst().metadata();
-        await().atMost(Duration.ofSeconds(10))
-                .untilAsserted(() -> assertThat(readMetadata(otherStreamId)).hasSize(1));
+        assertThat(readMetadata(otherStreamId)).hasSize(1);
         var caused = readMetadata(otherStreamId).getFirst();
         assertThat(caused.correlationId()).isEqualTo(handled.correlationId());
         assertThat(caused.causationId()).isEqualTo(handled.messageId());
@@ -204,7 +203,8 @@ public abstract class EventStoreMetadataTests {
         eventStore().append(streamId, new Opened("cart"));
         eventStore().append(otherStreamId, new Opened("later"));
 
-        await().atMost(Duration.ofSeconds(30)).until(() -> publishedIds.size() >= 2);
+        eventStore().whenCaughtUp();
+        assertThat(publishedIds).hasSizeGreaterThanOrEqualTo(2);
         assertThat(publishedIds.get(1))
                 .isEqualTo(publishedIds.get(0))
                 .isNotEqualTo(readMetadata(streamId).getFirst().messageId());

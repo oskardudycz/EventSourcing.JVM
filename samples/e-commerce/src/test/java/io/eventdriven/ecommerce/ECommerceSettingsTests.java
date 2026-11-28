@@ -9,7 +9,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import io.eventdriven.core.eventstore.EventStore;
+import io.eventdriven.core.eventstore.SubscriptionProgress;
 import io.eventdriven.core.eventstore.faults.FaultyEventStore;
+import io.eventdriven.core.eventstore.faults.SubscriptionFaults;
+import io.eventdriven.core.eventstore.faults.SubscriptionFaults.EventMatch;
+import io.eventdriven.core.eventstore.faults.SubscriptionFaults.FailEveryWrite;
 import io.eventdriven.core.eventstore.inmemory.InMemoryEventStore;
 import io.eventdriven.core.eventstore.kurrentdb.KurrentDBEventStore;
 import io.eventdriven.core.eventstore.postgresql.PostgreSQLEventStore;
@@ -40,6 +44,7 @@ import io.eventdriven.ecommerce.shoppingcarts.productitems.PricedProductItem;
 import io.eventdriven.testing.TestDatabases;
 import io.eventdriven.testing.api.ApiE2ESpecification;
 import io.eventdriven.testing.eventstore.RecordedEventsConfiguration;
+import io.eventdriven.testing.logging.CapturedLogs;
 import io.eventdriven.testing.messaging.kafka.KafkaTopics;
 import io.eventdriven.testing.messaging.rabbitmq.RabbitMQManagement;
 import io.eventdriven.testing.messaging.rabbitmq.RabbitMQQueues;
@@ -393,7 +398,7 @@ public class ECommerceSettingsTests {
             var waitingForAView = http.sendAsync(
                     get("/customers/%s/orders/%s".formatted(customerId, UUID.randomUUID())),
                     HttpResponse.BodyHandlers.discarding());
-            Thread.sleep(LongPolling.DEADLINE.dividedBy(10));
+            Thread.sleep(LongPolling.DEADLINE.dividedBy(20));
             var ordersResponse = http.send(orders, HttpResponse.BodyHandlers.discarding());
 
             assertThat(ordersResponse.statusCode()).isEqualTo(200);
@@ -464,6 +469,49 @@ public class ECommerceSettingsTests {
                                 ? Stream.of(fixedRate.getIntervalDuration())
                                 : Stream.empty())
                         .collect(Collectors.toSet()));
+    }
+
+    @DirtiesContext
+    @SpringBootTest(
+            webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+            properties = {
+                "messaging.bus=kafka",
+                "eventstore.subscriptions.failed-after-attempts=1",
+                "messaging.routing.failed-after-attempts=2"
+            })
+    @ActiveProfiles("in-memory")
+    @AutoConfigureTracing
+    public static class FailedAfterAttemptsSettings extends ApiE2ESpecification {
+        @DynamicPropertySource
+        static void kafka(DynamicPropertyRegistry registry) {
+            registry.add("spring.kafka.bootstrap-servers", TestDatabases::kafkaBootstrapServers);
+        }
+
+        @Autowired
+        private SubscriptionFaults subscriptionFaults;
+
+        @Autowired
+        private KafkaMessageBus.FailureHandling kafkaFailureHandling;
+
+        private final UUID customerId = UUID.randomUUID();
+
+        @Test
+        public void theFailedAfterAttemptsSettingsAreRead() {
+            var cartsFailToWrite = new FailEveryWrite(EventMatch.of("carts", Object.class, customerId.toString()));
+
+            try (var logs = new CapturedLogs(SubscriptionProgress.class)) {
+                given((TestAction) () -> subscriptionFaults.switchOn(cartsFailToWrite))
+                        .when(addProductItem(customerId, UUID.randomUUID(), 1))
+                        .then(
+                                expectFailed("carts"),
+                                outcome -> assertThat(logs.messages())
+                                        .anySatisfy(message -> assertThat(message)
+                                                .startsWith("Subscription 'carts' is failed on the event at")
+                                                .endsWith("after 1 attempts; it keeps retrying it")),
+                                outcome -> assertThat(kafkaFailureHandling.routingFailedAfterAttempts())
+                                        .isEqualTo(2));
+            }
+        }
     }
 
     @DirtiesContext

@@ -34,6 +34,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.springframework.util.backoff.BackOff;
 import tools.jackson.core.JacksonException;
@@ -143,27 +144,21 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
                 .withEventTypeRegularExpression("^(%s)$".formatted(typeNames))
                 .build();
 
-        var progress = new SubscriptionProgress(name);
+        var progress = new SubscriptionProgress(context, name, failedAfterAttempts);
         checkpoints.lastProcessed(name).ifPresent(progress::handled);
         var subscription = new KurrentDBSubscriptionToAll(
                 eventStore,
                 name,
                 () -> optionsAfterCheckpointOf(name).filter(filter),
                 resolvedEvent -> {
-                    var event = deserialize(resolvedEvent);
-                    var metadata = metadataOf(resolvedEvent);
-
-                    try (var _ = context.handling(
-                            "handle %s".formatted(event.getClass().getSimpleName()), metadata)) {
-                        checkpoints.handle(
-                                name,
-                                metadata.stream().logPosition(),
-                                () -> handler.accept(new MessageEnvelope<>(event, metadata)));
-                    } finally {
-                        EventStoreObservations.delivered(context, name, metadata);
+                    try {
+                        handle(name, handler, resolvedEvent);
+                    } catch (RuntimeException e) {
+                        progress.failed(checkpointOf(resolvedEvent.getEvent().getPosition()), e);
+                        throw e;
                     }
 
-                    progress.handled(metadata.stream().checkpoint());
+                    progress.handled(checkpointOf(resolvedEvent.getEvent().getPosition()));
                 },
                 backOff,
                 scheduler);
@@ -176,6 +171,20 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
         subscription.start();
 
         return progress;
+    }
+
+    private void handle(String name, Consumer<MessageEnvelope<Object>> handler, ResolvedEvent resolvedEvent) {
+        var event = deserialize(resolvedEvent);
+        var metadata = metadataOf(resolvedEvent);
+
+        try (var _ = context.handling("handle %s".formatted(event.getClass().getSimpleName()), metadata)) {
+            checkpoints.handle(
+                    name,
+                    metadata.stream().logPosition(),
+                    () -> handler.accept(new MessageEnvelope<>(event, metadata)));
+        } finally {
+            EventStoreObservations.delivered(context, name, metadata);
+        }
     }
 
     @Override
@@ -299,6 +308,7 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
     private final ObservationRegistry observations;
     private final SubscriptionCheckpoints checkpoints;
     private final BackOff backOff;
+    private final int failedAfterAttempts;
     private final Set<String> subscriptionNames = ConcurrentHashMap.newKeySet();
     private final List<KurrentDBSubscriptionToAll> subscriptions = new CopyOnWriteArrayList<>();
     private final SubscriptionsCatchUp catchUp = new SubscriptionsCatchUp();
@@ -320,8 +330,9 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
             MessageSerializer serializer,
             ObservationRegistry observations,
             SubscriptionCheckpoints checkpoints,
-            BackOff backOff) {
-        this(kurrentDBClient, false, context, serializer, observations, checkpoints, backOff);
+            BackOff backOff,
+            int failedAfterAttempts) {
+        this(kurrentDBClient, false, context, serializer, observations, checkpoints, backOff, failedAfterAttempts);
     }
 
     public static KurrentDBEventStore connectingTo(
@@ -330,7 +341,8 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
             MessageSerializer serializer,
             ObservationRegistry observations,
             SubscriptionCheckpoints checkpoints,
-            BackOff backOff) {
+            BackOff backOff,
+            int failedAfterAttempts) {
         return new KurrentDBEventStore(
                 KurrentDBClient.create(KurrentDBConnectionString.parseOrThrow(connectionString)),
                 true,
@@ -338,7 +350,8 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
                 serializer,
                 observations,
                 checkpoints,
-                backOff);
+                backOff,
+                failedAfterAttempts);
     }
 
     private KurrentDBEventStore(
@@ -348,7 +361,8 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
             MessageSerializer serializer,
             ObservationRegistry observations,
             SubscriptionCheckpoints checkpoints,
-            BackOff backOff) {
+            BackOff backOff,
+            int failedAfterAttempts) {
         this.eventStore = kurrentDBClient;
         this.ownsClient = ownsClient;
         this.context = context;
@@ -356,11 +370,12 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
         this.observations = observations;
         this.checkpoints = checkpoints;
         this.backOff = backOff;
+        this.failedAfterAttempts = failedAfterAttempts;
     }
 
     @Override
-    public void whenCaughtUp(Duration timeout) {
-        catchUp.whenCaughtUp(timeout, this::recordAppendedRanges);
+    public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
+        return catchUp.whenCaughtUp(timeout, which, this::recordAppendedRanges);
     }
 
     private void recordAppendedRanges() {

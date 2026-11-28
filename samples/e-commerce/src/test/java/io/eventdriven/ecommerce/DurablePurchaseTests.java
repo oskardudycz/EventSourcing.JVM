@@ -14,7 +14,6 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** Purchases on the stores that keep their subscriptions' checkpoints and deliver an event again after a failure. */
 public abstract class DurablePurchaseTests extends PurchaseTests {
     @Autowired
     private SubscriptionFaults subscriptionFaults;

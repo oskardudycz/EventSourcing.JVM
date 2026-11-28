@@ -14,7 +14,10 @@ import io.eventdriven.core.messaging.RoutingTarget;
 import io.eventdriven.testing.TestDatabases;
 import io.eventdriven.testing.messaging.kafka.FailingFirstSendKafkaTemplate;
 import io.eventdriven.testing.messaging.kafka.KafkaTopics;
+import io.eventdriven.testing.messaging.kafka.RefusingSendsKafkaTemplate;
 import io.eventdriven.testing.messaging.kafka.TestKafka;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -269,6 +272,34 @@ public class KafkaMessageBusTests extends BrokerMessageBusTests {
     }
 
     @Test
+    public void aRoutingContainerFailingOnEveryAttemptIsFailed() {
+        var responses = "responses-" + id;
+        var queue = "orders-responses-" + id;
+        var routing = "%s-%s-routing".formatted(queue, responses);
+        var refusingSends = new RefusingSendsKafkaTemplate(
+                KafkaMessageBus.producerFactory(bootstrapServers, TestKafka.PUBLISH_TIMEOUT));
+        var meters = new SimpleMeterRegistry();
+        var bus = routedBus(responses, queue, refusingSends, meters);
+
+        bus.publish(List.of(new OrderPlaced("ecommerce.order.9")));
+
+        assertThat(bus.whenCaughtUp(Duration.ofSeconds(30), routing::equals))
+                .singleElement()
+                .satisfies(failure -> {
+                    assertThat(failure.name()).isEqualTo(routing);
+                    assertThat(failure.position()).startsWith(responses + "-");
+                    assertThat(failure.cause()).hasMessageContaining("The broker refuses every send");
+                });
+        assertThat(routingFailed(meters, routing)).isEqualTo(1);
+
+        refusingSends.acceptSends();
+
+        assertThat(bus.whenCaughtUp(Duration.ofSeconds(30), name -> true)).isEmpty();
+        messages.shouldReceiveSingleEvent(new OrderPlaced("ecommerce.order.9"));
+        assertThat(routingFailed(meters, routing)).isZero();
+    }
+
+    @Test
     public void publishOnAnInterruptedThreadFailsWithAnInterrupt() {
         Thread.currentThread().interrupt();
 
@@ -280,7 +311,19 @@ public class KafkaMessageBusTests extends BrokerMessageBusTests {
         }
     }
 
+    private static double routingFailed(SimpleMeterRegistry meters, String routing) {
+        return meters.get(KafkaMessageBus.ROUTING_FAILED)
+                .tag("messaging.consumer.group.name", routing)
+                .gauge()
+                .value();
+    }
+
     private MessageBus routedBus(String responses, String queue, KafkaTemplate<String, byte[]> routingTemplate) {
+        return routedBus(responses, queue, routingTemplate, new SimpleMeterRegistry());
+    }
+
+    private MessageBus routedBus(
+            String responses, String queue, KafkaTemplate<String, byte[]> routingTemplate, MeterRegistry meters) {
         var routes = List.of(
                 new MessageRoutes().route(OrderPlaced.class, event -> new RoutingTarget(responses, event.id())));
         var channels = List.of(new MessageChannel(responses));
@@ -294,7 +337,7 @@ public class KafkaMessageBusTests extends BrokerMessageBusTests {
                 observations,
                 serializer(),
                 TestKafka.PUBLISH_TIMEOUT,
-                TestKafka.failureHandling(bootstrapServers, observations),
+                TestKafka.failureHandling(bootstrapServers, observations, meters, TestKafka.PUBLISH_TIMEOUT),
                 routingTemplate,
                 routes,
                 channels,

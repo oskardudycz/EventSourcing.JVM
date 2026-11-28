@@ -38,7 +38,7 @@ public class Shopper {
     private static final Duration shortestPause = Duration.ofSeconds(10);
     private static final Duration longestPause = Duration.ofSeconds(20);
     private static final int purchasesInACycle = 20;
-    private static final Duration polling = Duration.ofMillis(500);
+    private static final Duration polling = Duration.ofMillis(50);
     private static final Duration patienceWithTheShop = Duration.ofMinutes(1);
 
     private final ShopClient shop;
@@ -67,7 +67,7 @@ public class Shopper {
         var shopper = new Shopper(shop, scenario, Instant::now);
 
         logger.info("The shopper waits for the shop at {}", shopUrl);
-        while (!shopper.shopAnswers()) Thread.sleep(Duration.ofSeconds(2));
+        while (!shopper.shopAnswers()) Thread.sleep(polling);
 
         logger.info(
                 "The shopper starts shopping{}",

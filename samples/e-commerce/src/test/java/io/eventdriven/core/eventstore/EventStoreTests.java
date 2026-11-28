@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.awaitility.Awaitility.await;
 
 import io.eventdriven.core.eventstore.EventStore.AppendResult;
 import io.eventdriven.core.messaging.MessageEnvelope;
@@ -13,7 +12,9 @@ import io.eventdriven.core.messaging.versioning.MessageMapping;
 import io.eventdriven.core.messaging.versioning.MessageSerializer;
 import io.eventdriven.core.processing.MessageProcessor;
 import io.eventdriven.core.projections.CounterEvent;
+import io.eventdriven.testing.logging.CapturedLogs;
 import io.eventdriven.testing.messaging.TestMessages;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -22,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
@@ -30,7 +32,11 @@ public abstract class EventStoreTests {
     protected final String cartId = UUID.randomUUID().toString();
     protected final String streamId = "ShoppingCart-%s".formatted(cartId);
 
+    protected static final int FAILED_AFTER_ATTEMPTS = 3;
+
     protected abstract EventStore eventStore();
+
+    protected abstract MeterRegistry meters();
 
     protected static List<MessageMapping> mappings() {
         return List.of(TestMessages.trustingPackageOf(EventStoreTests.class, CounterEvent.class));
@@ -397,12 +403,104 @@ public abstract class EventStoreTests {
         eventStore().append(streamId, new ItemAdded(cartId, "t-shirt"));
         eventStore().append(streamId, ExpectedStreamVersion.any(), new ItemAdded(cartId, "hoodie"));
 
-        await().atMost(Duration.ofSeconds(10))
-                .untilAsserted(() -> assertThat(received)
-                        .containsExactly(
-                                new ItemAdded(cartId, "t-shirt"),
-                                new ItemAdded(cartId, "t-shirt"),
-                                new ItemAdded(cartId, "hoodie")));
+        eventStore().whenCaughtUp();
+        assertThat(received)
+                .containsExactly(
+                        new ItemAdded(cartId, "t-shirt"),
+                        new ItemAdded(cartId, "t-shirt"),
+                        new ItemAdded(cartId, "hoodie"));
+    }
+
+    @Test
+    public void aSubscriptionFailingOnOneEventIsFailedAfterTheConfiguredAttempts() {
+        var name = subscriptionName();
+        var attempts = new AtomicInteger();
+        eventStore().subscribe(name, List.of(ItemAdded.class), envelope -> {
+            if (!envelope.metadata().stream().streamId().equals(streamId)) return;
+
+            attempts.incrementAndGet();
+            throw new IllegalStateException("projection is down");
+        });
+
+        try (var logs = new CapturedLogs(SubscriptionProgress.class)) {
+            var failing = eventStore().append(streamId, new ItemAdded(cartId, "t-shirt"));
+
+            var failed = eventStore().whenCaughtUp(Duration.ofSeconds(30), name::equals);
+
+            assertThat(attempts).hasValueGreaterThanOrEqualTo(FAILED_AFTER_ATTEMPTS);
+            assertThat(failed).singleElement().satisfies(failure -> {
+                assertThat(failure.name()).isEqualTo(name);
+                assertThat(failure.position()).isEqualTo(lastEventOf(failing).toString());
+                assertThat(failure.cause()).hasMessage("projection is down");
+            });
+            assertThat(logs.messages())
+                    .filteredOn(message -> message.contains(name))
+                    .containsExactly(
+                            "Subscription '%s' is failed on the event at %s after %d attempts; it keeps retrying it"
+                                    .formatted(name, lastEventOf(failing), FAILED_AFTER_ATTEMPTS));
+            assertThat(failedGaugeOf(name)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    public void aFailedSubscriptionKeepsTheEventAndRecoversWhenItSucceeds() {
+        var name = subscriptionName();
+        var failing = new AtomicBoolean(true);
+        var received = new CopyOnWriteArrayList<Object>();
+        eventStore().subscribe(name, List.of(ItemAdded.class), envelope -> {
+            if (!envelope.metadata().stream().streamId().equals(streamId)) return;
+
+            if (failing.get()) throw new IllegalStateException("projection is down");
+            received.add(envelope.message());
+        });
+        eventStore().append(streamId, new ItemAdded(cartId, "t-shirt"));
+        eventStore().append(streamId, ExpectedStreamVersion.any(), new ItemAdded(cartId, "hoodie"));
+        assertThat(eventStore().whenCaughtUp(Duration.ofSeconds(30), name::equals))
+                .hasSize(1);
+        assertThat(received).isEmpty();
+
+        failing.set(false);
+
+        assertThat(eventStore().whenCaughtUp(Duration.ofSeconds(30), name::equals))
+                .isEmpty();
+        assertThat(received).containsExactly(new ItemAdded(cartId, "t-shirt"), new ItemAdded(cartId, "hoodie"));
+        assertThat(failedGaugeOf(name)).isZero();
+    }
+
+    @Test
+    public void aSubscriptionFailingOnceIsNeverFailed() {
+        var name = subscriptionName();
+        var attempts = new AtomicInteger();
+        var received = new CopyOnWriteArrayList<Object>();
+        eventStore().subscribe(name, List.of(ItemAdded.class), envelope -> {
+            if (!envelope.metadata().stream().streamId().equals(streamId)) return;
+
+            if (attempts.incrementAndGet() == 1) throw new IllegalStateException("projection is down");
+            received.add(envelope.message());
+        });
+
+        try (var logs = new CapturedLogs(SubscriptionProgress.class)) {
+            eventStore().append(streamId, new ItemAdded(cartId, "t-shirt"));
+
+            assertThat(eventStore().whenCaughtUp(Duration.ofSeconds(30), name::equals))
+                    .isEmpty();
+            assertThat(received).containsExactly(new ItemAdded(cartId, "t-shirt"));
+            assertThat(logs.messages())
+                    .filteredOn(message -> message.contains(name))
+                    .isEmpty();
+            assertThat(failedGaugeOf(name)).isZero();
+        }
+    }
+
+    private double failedGaugeOf(String name) {
+        return meters().get("eventdriven.subscription.failed")
+                .tag("eventdriven.subscription.name", name)
+                .gauge()
+                .value();
+    }
+
+    protected static Checkpoint lastEventOf(AppendResult appended) {
+        return ((AppendResult.Success) appended).lastEvent();
     }
 
     @Test
@@ -414,9 +512,8 @@ public abstract class EventStoreTests {
             if (envelope.metadata().stream().streamId().equals(streamId)) received.add(envelope.message());
         });
 
-        await().atMost(Duration.ofSeconds(10))
-                .untilAsserted(() ->
-                        assertThat(received).containsExactly(new CartOpened(cartId), new ItemAdded(cartId, "t-shirt")));
+        eventStore().whenCaughtUp();
+        assertThat(received).containsExactly(new CartOpened(cartId), new ItemAdded(cartId, "t-shirt"));
     }
 
     @Test
@@ -429,15 +526,14 @@ public abstract class EventStoreTests {
         var result = eventStore().append(streamId, new CartOpened(cartId), new ItemAdded(cartId, "t-shirt"));
 
         var logPosition = ((AppendResult.Success) result).lastEvent().position();
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
-            assertThat(received).extracting(MessageEnvelope::message).containsExactly(new ItemAdded(cartId, "t-shirt"));
-            assertThat(received)
-                    .extracting(
-                            envelope -> envelope.metadata().stream().streamId(),
-                            envelope -> envelope.metadata().stream().streamPosition(),
-                            envelope -> envelope.metadata().stream().logPosition())
-                    .containsExactly(tuple(streamId, 1L, logPosition));
-        });
+        eventStore().whenCaughtUp();
+        assertThat(received).extracting(MessageEnvelope::message).containsExactly(new ItemAdded(cartId, "t-shirt"));
+        assertThat(received)
+                .extracting(
+                        envelope -> envelope.metadata().stream().streamId(),
+                        envelope -> envelope.metadata().stream().streamPosition(),
+                        envelope -> envelope.metadata().stream().logPosition())
+                .containsExactly(tuple(streamId, 1L, logPosition));
     }
 
     @Test
@@ -449,10 +545,9 @@ public abstract class EventStoreTests {
 
         eventStore().append(streamId, new CartOpened(cartId), new ItemAdded(cartId, "t-shirt"), new CartOpened(cartId));
 
-        await().atMost(Duration.ofSeconds(10))
-                .untilAsserted(() -> assertThat(received)
-                        .containsExactly(
-                                new CartOpened(cartId), new ItemAdded(cartId, "t-shirt"), new CartOpened(cartId)));
+        eventStore().whenCaughtUp();
+        assertThat(received)
+                .containsExactly(new CartOpened(cartId), new ItemAdded(cartId, "t-shirt"), new CartOpened(cartId));
     }
 
     @Test

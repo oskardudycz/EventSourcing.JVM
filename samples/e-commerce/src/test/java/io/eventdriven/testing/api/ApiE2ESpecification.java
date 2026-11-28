@@ -1,10 +1,13 @@
 package io.eventdriven.testing.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.fail;
 
 import io.eventdriven.core.eventstore.EventStore;
 import io.eventdriven.core.messaging.MessageBus;
 import io.eventdriven.core.messaging.MessageEnvelope;
+import io.eventdriven.core.processing.CatchingUp;
+import io.eventdriven.core.processing.CatchingUp.Failed;
 import io.eventdriven.testing.Transcript;
 import io.eventdriven.testing.api.SpanTree.RecordedSpan;
 import io.eventdriven.testing.eventstore.RecordingEventStore;
@@ -20,6 +23,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
@@ -34,8 +38,10 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguration;
 import org.assertj.core.api.recursive.comparison.RecursiveComparisonDifferenceCalculator;
 import org.jspecify.annotations.Nullable;
@@ -76,6 +82,9 @@ public abstract class ApiE2ESpecification {
     @Autowired(required = false)
     protected @Nullable MeterRegistry meters;
 
+    @Autowired(required = false)
+    protected List<CatchingUp> catchingUp = List.of();
+
     protected Duration catchUpTimeout = Duration.ofSeconds(30);
 
     public interface TestStep {}
@@ -98,8 +107,7 @@ public abstract class ApiE2ESpecification {
 
     public record Attempt(TestRequest request) implements TestStep {}
 
-    /** A step after which the test doesn't wait for the application to catch up, because the step leaves it behind. */
-    public record WithoutCatchingUp(TestStep step) implements TestStep {}
+    public record WaitingOnlyFor(Set<String> names, TestStep step) implements TestStep {}
 
     public record TestResponse(HttpStatusCode status, HttpHeaders headers, String body) {
         public JsonNode json() {
@@ -112,12 +120,24 @@ public abstract class ApiE2ESpecification {
             List<MessageEnvelope<Object>> published,
             List<MessageEnvelope<Object>> appended,
             Supplier<List<SpanData>> spans,
-            BiFunction<String, Map<String, String>, Double> metricIncrease) {}
+            BiFunction<String, Map<String, String>, Double> metricIncrease,
+            List<Failed> failed) {}
 
     @FunctionalInterface
     public interface Expectation {
         void verify(Outcome outcome);
     }
+
+    public record ExpectFailed(String name) implements Expectation {
+        @Override
+        public void verify(Outcome outcome) {
+            assertThat(outcome.failed())
+                    .as("'%s' should be failed, but it caught up", name)
+                    .anyMatch(failed -> failed.name().equals(name));
+        }
+    }
+
+    private record StepResult(@Nullable TestResponse response, List<Failed> failed) {}
 
     public sealed interface ResponseExpectation {
         record Body(Object expected) implements ResponseExpectation {}
@@ -153,7 +173,10 @@ public abstract class ApiE2ESpecification {
             var traceIds = ConcurrentHashMap.<String>newKeySet();
 
             for (var givenStep : given.steps()) {
-                var response = specification.run(givenStep, traceIds);
+                var result = specification.run(givenStep, traceIds);
+                var response = result.response();
+
+                failIfAnyFailed("After a given step", result.failed(), Set.of());
 
                 if (response != null && !(givenStep instanceof Attempt))
                     assertThat(response.status().isError())
@@ -167,10 +190,17 @@ public abstract class ApiE2ESpecification {
             var eventsBefore = appended.size();
             var metricsBefore = specification.metricCounts();
 
-            var response = specification.run(step, traceIds);
+            var result = specification.run(step, traceIds);
+            failIfAnyFailed(
+                    "After the when step",
+                    result.failed(),
+                    Arrays.stream(expectations)
+                            .flatMap(expectation ->
+                                    expectation instanceof ExpectFailed(var name) ? Stream.of(name) : Stream.empty())
+                            .collect(Collectors.toSet()));
 
             var outcome = new Outcome(
-                    response,
+                    result.response(),
                     published.subList(messagesBefore, published.size()).stream()
                             .filter(envelope -> specification.isAbout(envelope.message()))
                             .toList(),
@@ -180,11 +210,28 @@ public abstract class ApiE2ESpecification {
                     () -> specification.finishedSpans().stream()
                             .filter(span -> traceIds.contains(span.getTraceId()))
                             .toList(),
-                    (name, tags) -> specification.metricIncrease(metricsBefore, name, tags));
+                    (name, tags) -> specification.metricIncrease(metricsBefore, name, tags),
+                    result.failed());
 
             for (var expectation : expectations) {
                 expectation.verify(outcome);
             }
+        }
+
+        private static void failIfAnyFailed(String when, List<Failed> failed, Set<String> expected) {
+            var unexpected = failed.stream()
+                    .filter(each -> !expected.contains(each.name()))
+                    .toList();
+
+            if (!unexpected.isEmpty())
+                fail(
+                        "%s, %s"
+                                .formatted(
+                                        when,
+                                        unexpected.stream()
+                                                .map(Failed::toString)
+                                                .collect(Collectors.joining("; "))),
+                        unexpected.getFirst().cause());
         }
     }
 
@@ -198,8 +245,12 @@ public abstract class ApiE2ESpecification {
         return new Attempt(request);
     }
 
-    public static TestStep withoutCatchingUp(TestStep step) {
-        return new WithoutCatchingUp(step);
+    public static TestStep waitingOnlyFor(TestStep step, String... names) {
+        return new WaitingOnlyFor(Set.of(names), step);
+    }
+
+    public static TestStep waitingForNothing(TestStep step) {
+        return new WaitingOnlyFor(Set.of(), step);
     }
 
     public static TestStep traced(TracedStep step) {
@@ -251,6 +302,10 @@ public abstract class ApiE2ESpecification {
 
     public static Expectation expectPublished(Object... messages) {
         return outcome -> assertExactly("published", List.of(messages), outcome.published());
+    }
+
+    public static Expectation expectFailed(String name) {
+        return new ExpectFailed(name);
     }
 
     public static Expectation expectNothingPublished() {
@@ -448,30 +503,38 @@ public abstract class ApiE2ESpecification {
         return new ETag(String.valueOf(version), true).formattedTag();
     }
 
-    private @Nullable TestResponse run(TestStep step, Set<String> traceIds) {
-        if (step instanceof WithoutCatchingUp(var leavingTheApplicationBehind))
-            return runOnly(leavingTheApplicationBehind, traceIds);
+    private StepResult run(TestStep step, Set<String> traceIds) {
+        if (step instanceof WaitingOnlyFor(var names, var waitingStep))
+            return new StepResult(
+                    runOnly(waitingStep, traceIds), names.isEmpty() ? List.of() : whenCaughtUp(names::contains));
 
         var response = runOnly(step, traceIds);
-        whenCaughtUp();
-        return response;
+        return new StepResult(response, whenCaughtUp(name -> true));
     }
 
     // Store processors may still be publishing when a message is recorded, and bus handlers may still be appending, so
-    // each round waits for the store, then the bus, then the store again, until a round publishes nothing new.
-    private void whenCaughtUp() {
+    // the wait goes in rounds over everything that catches up, until two rounds in a row publish nothing new. Then what
+    // one appended while another waited was waited for too. Once a round finds a subscription or queue failed, the next
+    // rounds leave it out, so its retries don't hold the wait up.
+    private List<Failed> whenCaughtUp(Predicate<String> which) {
         var deadline = System.nanoTime() + catchUpTimeout.toNanos();
         var published = published();
-        int seen;
-        do {
+        var failed = new ArrayList<Failed>();
+        var quietRounds = 0;
+
+        while (quietRounds < 2) {
             assertThat(System.nanoTime())
                     .as("The application kept publishing messages for longer than %s", catchUpTimeout)
                     .isLessThan(deadline);
-            seen = published.size();
-            if (eventStore != null) eventStore.whenCaughtUp(remainingUntil(deadline));
-            if (messageBus != null) messageBus.whenCaughtUp(remainingUntil(deadline));
-            if (eventStore != null) eventStore.whenCaughtUp(remainingUntil(deadline));
-        } while (published.size() != seen);
+            var seen = published.size();
+            for (var each : catchingUp)
+                failed.addAll(each.whenCaughtUp(
+                        remainingUntil(deadline),
+                        which.and(name -> failed.stream()
+                                .noneMatch(failure -> failure.name().equals(name)))));
+            quietRounds = published.size() == seen ? quietRounds + 1 : 0;
+        }
+        return failed;
     }
 
     private static Duration remainingUntil(long deadline) {

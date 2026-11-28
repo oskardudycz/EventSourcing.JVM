@@ -25,10 +25,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/**
- * A subscription of the PostgreSQL event store stuck on one event, as Grafana LGTM shows it. The metrics go out every 5
- * seconds, as the application sends them, so each export carries the highest lag of the attempts since the last one.
- */
 @DirtiesContext
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -40,9 +36,9 @@ import org.springframework.test.context.DynamicPropertySource;
 public class StuckSubscriptionTests extends ApiE2ESpecification {
     private static final TestDatabases.Grafana grafana = TestDatabases.grafana();
     private static final GrafanaApi grafanaApi = new GrafanaApi(grafana);
-    private static final Duration export = Duration.ofSeconds(5);
+    private static final Duration export = Duration.ofSeconds(1);
     private static final Duration lagLimit = Duration.ofSeconds(5);
-    private static final Duration lagHeldFor = Duration.ofMinutes(1);
+    private static final Duration lagHeldFor = TestDatabases.VIEWS_FALLING_BEHIND_HELD_FOR;
     private static final Duration evaluationInterval = Duration.ofSeconds(10);
     private static final Duration margin = Duration.ofSeconds(10);
 
@@ -63,8 +59,11 @@ public class StuckSubscriptionTests extends ApiE2ESpecification {
     @Test
     public void aStuckSubscriptionFiresViewsFallingBehindNamingIt() {
         given(theOrderStatusesFailToWriteThePlacedOrder(true), addProductItem(customerId, UUID.randomUUID(), 2))
-                .when(withoutCatchingUp(checkOut(customerId, weakETag(0))))
+                .when(checkOut(customerId, weakETag(0)))
                 .then(
+                        expectFailed("order-statuses"),
+                        grafanaApi.expectMetricInPrometheus(
+                                "eventdriven_subscription_failed{eventdriven_subscription_name=\"order-statuses\"}"),
                         grafanaApi.expectAlertFiring(
                                 "Views falling behind",
                                 orderStatuses,

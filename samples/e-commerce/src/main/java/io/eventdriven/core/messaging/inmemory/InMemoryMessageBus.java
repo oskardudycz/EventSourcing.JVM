@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 public class InMemoryMessageBus implements MessageBus {
     private record Binding(String queue, String pattern) {}
@@ -92,7 +93,10 @@ public class InMemoryMessageBus implements MessageBus {
         middlewares.add(middleware);
     }
 
-    public void whenCaughtUp(Duration timeout) {}
+    @Override
+    public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
+        return List.of();
+    }
 
     private RoutingTarget routeOf(Object message, MessageValues values) {
         try {

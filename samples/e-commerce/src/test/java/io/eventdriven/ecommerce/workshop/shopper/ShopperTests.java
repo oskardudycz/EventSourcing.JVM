@@ -49,7 +49,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The shopper buys in the running shop, on the test's clock, through the same HTTP API and pages a person uses. */
 public class ShopperTests {
     private static final JsonMapper json = JsonMapper.builder().build();
     private static final double paymentsFailingThreshold = 0.2;
@@ -79,7 +78,7 @@ public class ShopperTests {
 
         protected TestStep shopsUntil(Shopper shopper, Predicate<Shopper> done) {
             return (TestAction) () -> await().atMost(Duration.ofMinutes(2))
-                    .pollInterval(Duration.ofMillis(100))
+                    .pollInterval(Duration.ofMillis(50))
                     .ignoreExceptions()
                     .until(() -> {
                         clock.moveBy(Duration.ofSeconds(1));

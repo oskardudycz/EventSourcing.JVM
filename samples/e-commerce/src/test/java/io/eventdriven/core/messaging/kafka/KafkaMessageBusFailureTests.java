@@ -142,14 +142,15 @@ public class KafkaMessageBusFailureTests {
     }
 
     @Test
-    public void aDeadLetteredMessageCountsAsCaughtUp() {
+    public void aDeadLetteredMessageLeavesTheQueueCaughtUp() {
         messageBus.subscribe(billing, PaymentReceived.class, message -> {
             throw new IllegalStateException("Payment gateway unavailable");
         });
 
         messageBus.publish(List.of(new PaymentReceived("payment-1")));
 
-        messageBus.whenCaughtUp();
+        assertThat(messageBus.whenCaughtUp(Duration.ofSeconds(30), billing::equals))
+                .isEmpty();
         assertThat(KafkaTopics.recordsOf(bootstrapServers, billing + "-dlt")).hasSize(1);
     }
 

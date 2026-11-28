@@ -21,6 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.Lifecycle;
@@ -63,14 +64,15 @@ public class FaultyMessageBus implements MessageBus, SmartLifecycle, AutoCloseab
             throw new UncheckedIOException(new ConnectException("The message broker is unreachable"));
 
         for (var position = 0; position < messages.size(); position++)
-            publish(messages.get(position), hitting.get(position));
+            publish(messages.get(position), position, hitting.get(position));
     }
 
-    private void publish(Object message, List<Fault> hitting) {
+    private void publish(Object message, int position, List<Fault> hitting) {
         Runnable send = () -> {
-            try (MessageContext.Scope _ = hitting.stream().anyMatch(RemoveTraceContext.class::isInstance)
-                    ? context.withoutTraceContext()
-                    : () -> {}) {
+            try (var _ = context.publishingAtBatchPosition(position);
+                    MessageContext.Scope _ = hitting.stream().anyMatch(RemoveTraceContext.class::isInstance)
+                            ? context.withoutTraceContext()
+                            : () -> {}) {
                 bus.publish(List.of(message));
                 if (hitting.stream().anyMatch(DeliverTwice.class::isInstance)) bus.publish(List.of(message));
             }
@@ -122,7 +124,7 @@ public class FaultyMessageBus implements MessageBus, SmartLifecycle, AutoCloseab
     }
 
     @Override
-    public void whenCaughtUp(Duration timeout) {
+    public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
         var deadline = Instant.now().plus(timeout);
 
         try {
@@ -135,7 +137,7 @@ public class FaultyMessageBus implements MessageBus, SmartLifecycle, AutoCloseab
             throw new IllegalStateException("The delayed messages weren't published in time", e);
         }
 
-        bus.whenCaughtUp(Duration.between(Instant.now(), deadline));
+        return bus.whenCaughtUp(Duration.between(Instant.now(), deadline), which);
     }
 
     @Override

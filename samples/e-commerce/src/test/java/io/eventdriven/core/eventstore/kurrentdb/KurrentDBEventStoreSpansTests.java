@@ -28,7 +28,8 @@ public class KurrentDBEventStoreSpansTests {
             TestMessages.serializerTrustingPackageOf(KurrentDBEventStoreSpansTests.class),
             tracing.observations(),
             ProjectionsDatabase.H2.bean(SubscriptionCheckpoints.class),
-            RetryBackOff.exponential(Duration.ofMillis(100)));
+            RetryBackOff.exponential(Duration.ofMillis(100)),
+            3);
     private final String streamId = "spans-" + UUID.randomUUID();
 
     @AfterEach

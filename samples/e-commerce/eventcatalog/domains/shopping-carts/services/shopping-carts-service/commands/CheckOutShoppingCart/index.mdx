@@ -15,7 +15,7 @@ operation:
   method: POST
   path: '/customers/{customerId}/shopping-carts/current/checkout'
   statusCodes:
-    - '200'
+    - '202'
 owners:
   - shopping-carts
 sidebar:
@@ -32,8 +32,8 @@ sidebar:
 
 ### Responses
 
-#### <span className="text-green-500">200 OK</span>
-<SchemaViewer file="response-200.json" maxHeight="500" id="response-200" />
+#### <span className="text-green-500">202 Accepted</span>
+Accepted. The orders module places the order, and the Location header points to its status.
 
 
 

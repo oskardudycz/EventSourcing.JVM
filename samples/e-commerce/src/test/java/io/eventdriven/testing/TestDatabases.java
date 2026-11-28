@@ -4,9 +4,15 @@ import com.github.dockerjava.api.model.ContainerPort;
 import io.eventdriven.testing.eventstore.kurrentdb.KurrentDBContainer;
 import io.eventdriven.testing.messaging.rabbitmq.RabbitMQConnection;
 import io.eventdriven.testing.postgresql.PostgreSQLConnection;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -14,11 +20,13 @@ import java.util.UUID;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.grafana.LgtmStackContainer;
+import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.kafka.ConfluentKafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
+import org.yaml.snakeyaml.Yaml;
 
 public final class TestDatabases {
     private static final String DOCKER_COMPOSE_PROJECT = "eventsourcing";
@@ -26,6 +34,7 @@ public final class TestDatabases {
     private static final String KAFKA_IMAGE = "confluentinc/cp-kafka:8.4.1";
     private static final String RABBITMQ_IMAGE = "rabbitmq:4.4.0-management";
     private static final String GRAFANA_IMAGE = "grafana/otel-lgtm:0.41.0";
+    public static final Duration VIEWS_FALLING_BEHIND_HELD_FOR = Duration.ofSeconds(10);
 
     public record Grafana(String url, String otlpHttpUrl) {}
 
@@ -164,6 +173,24 @@ public final class TestDatabases {
                 .findFirst();
     }
 
+    @SuppressWarnings("unchecked")
+    private static String alertRulesWithViewsFallingBehindHeldForTenSeconds() {
+        try (var file = Files.newBufferedReader(Path.of("observability/alerting/ecommerce.yaml"))) {
+            var yaml = new Yaml();
+            Map<String, Object> provisioning = yaml.load(file);
+            var groups = (List<Map<String, Object>>) provisioning.get("groups");
+            var viewsFallingBehind = groups.stream()
+                    .flatMap(group -> ((List<Map<String, Object>>) group.get("rules")).stream())
+                    .filter(rule -> "views-behind".equals(rule.get("uid")))
+                    .findFirst()
+                    .orElseThrow();
+            viewsFallingBehind.put("for", VIEWS_FALLING_BEHIND_HELD_FOR.toSeconds() + "s");
+            return yaml.dump(provisioning);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private static final class SharedGrafana {
         private static final LgtmStackContainer container = new LgtmStackContainer(GRAFANA_IMAGE)
                 .withEnv("GF_PLUGINS_PREINSTALL_AUTO_UPDATE", "false")
@@ -172,8 +199,8 @@ public final class TestDatabases {
                 .withCopyFileToContainer(
                         MountableFile.forHostPath("observability/dashboards.yaml"),
                         "/otel-lgtm/grafana/conf/provisioning/dashboards/e-commerce.yaml")
-                .withCopyFileToContainer(
-                        MountableFile.forHostPath("observability/alerting/ecommerce.yaml"),
+                .withCopyToContainer(
+                        Transferable.of(alertRulesWithViewsFallingBehindHeldForTenSeconds()),
                         "/otel-lgtm/grafana/conf/provisioning/alerting/e-commerce.yaml");
 
         static {

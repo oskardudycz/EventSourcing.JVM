@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.slf4j.Logger;
@@ -34,6 +35,7 @@ public class InMemoryEventStore implements EventStore {
 
     private final MessageContext context;
     private final MessageSerializer serializer;
+    private final int failedAfterAttempts;
     private final Map<String, List<LogEntry>> streams = new HashMap<>();
     private final List<LogEntry> log = new ArrayList<>();
     private final List<Consumer<Object>> middlewares = new ArrayList<>();
@@ -44,8 +46,13 @@ public class InMemoryEventStore implements EventStore {
     private int lastMiddlewarePosition = -1;
 
     public InMemoryEventStore(MessageContext context, MessageSerializer serializer) {
+        this(context, serializer, 3);
+    }
+
+    public InMemoryEventStore(MessageContext context, MessageSerializer serializer, int failedAfterAttempts) {
         this.context = context;
         this.serializer = serializer;
+        this.failedAfterAttempts = failedAfterAttempts;
     }
 
     @Override
@@ -125,7 +132,7 @@ public class InMemoryEventStore implements EventStore {
         if (!subscriptionNames.add(name))
             throw new IllegalArgumentException("Subscription name '%s' is already in use".formatted(name));
 
-        var progress = new SubscriptionProgress(name);
+        var progress = new SubscriptionProgress(context, name, failedAfterAttempts);
         var typeNames = types.stream()
                 .flatMap(type -> serializer.typeNamesOf(type).stream())
                 .collect(Collectors.toSet());
@@ -146,8 +153,8 @@ public class InMemoryEventStore implements EventStore {
     // Appending only writes; delivery runs after the outermost append. So an event appended by a
     // subscriber is delivered after the one it is handling, never in the middle of it. A subscriber
     // that throws keeps its checkpoint, gets nothing more in this run, and gets the same event again
-    // on the next append. Middleware sees each event once, before its subscribers; its failure is not
-    // retried.
+    // on the next append, or right away while someone waits for the store to catch up. Middleware sees
+    // each event once, before its subscribers; its failure is not retried.
     private void dispatch() {
         if (dispatching) return;
 
@@ -191,6 +198,7 @@ public class InMemoryEventStore implements EventStore {
                                     position,
                                     e);
                             failed.add(subscriber);
+                            subscriber.progress.failed(new Checkpoint(0, position), e);
                             continue;
                         }
                     }
@@ -286,7 +294,14 @@ public class InMemoryEventStore implements EventStore {
     }
 
     @Override
-    public void whenCaughtUp(Duration timeout) {
-        catchUp.whenCaughtUp(timeout);
+    public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
+        return catchUp.whenCaughtUp(timeout, which, this::deliverAgain);
+    }
+
+    private synchronized void deliverAgain() {
+        if (dispatching) return;
+
+        do dispatch();
+        while (subscribers.stream().anyMatch(subscriber -> subscriber.progress.isRetrying()));
     }
 }

@@ -33,6 +33,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.DirectExchange;
@@ -184,7 +185,6 @@ public class RabbitMQMessageBus implements MessageBus, SmartLifecycle, AutoClose
 
     private record Prepared(RoutingTarget route, Message message, MessageValues values) {}
 
-    // The template turns the properties into AMQP ones after its observation wrote the trace context into them.
     private static final class TraceContextRemoval extends DefaultMessagePropertiesConverter {
         private final MessageContext context;
 
@@ -222,14 +222,16 @@ public class RabbitMQMessageBus implements MessageBus, SmartLifecycle, AutoClose
     // Each queue has one consumer that handles its messages in order, so when a probe sent after them comes back,
     // the messages before it are handled or dead-lettered.
     @Override
-    public void whenCaughtUp(Duration timeout) {
-        if (!running) return;
+    public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
+        if (!running) return List.of();
 
         var deadline = Instant.now().plus(timeout);
         var probes = new LinkedHashMap<String, String>();
 
         try {
             for (var queue : containers.keySet()) {
+                if (!which.test(queue)) continue;
+
                 var probeId = UUID.randomUUID().toString();
                 catchUpProbes.put(probeId, new CountDownLatch(1));
                 probes.put(queue, probeId);
@@ -241,6 +243,8 @@ public class RabbitMQMessageBus implements MessageBus, SmartLifecycle, AutoClose
                         .get(probe.getValue())
                         .await(Duration.between(Instant.now(), deadline).toMillis(), TimeUnit.MILLISECONDS))
                     throw new IllegalStateException("Queue '%s' didn't catch up in time".formatted(probe.getKey()));
+
+            return List.of();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Waiting for the queues to catch up was interrupted", e);
