@@ -2,6 +2,7 @@ package io.eventdriven.core.messaging.inmemory;
 
 import static io.eventdriven.core.messaging.MessageContext.CAUSATION_ID;
 import static io.eventdriven.core.messaging.MessageContext.CORRELATION_ID;
+import static io.eventdriven.core.messaging.MessageContext.CUSTOMER_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.eventdriven.core.messaging.MessageChannel;
@@ -31,6 +32,7 @@ public class InMemoryMessageBusValuesTests {
             List.of(new MessageQueue("queue", "published", "#")));
     private final List<String> messageIds = new ArrayList<>();
     private final List<String> correlationIds = new ArrayList<>();
+    private final List<String> customerIds = new ArrayList<>();
 
     public InMemoryMessageBusValuesTests() {
         messageBus
@@ -63,7 +65,7 @@ public class InMemoryMessageBusValuesTests {
     @Test
     public void aHandledEventWithoutStoredCorrelationGivesTheSamePublishedIdsOnRedelivery() {
         var legacyEvent = new MessageMetadata(
-                "m-1", "m-1", "m-1", null, null, new MessageSource.InStream("Stream-1", 0, 0, 0, Instant.EPOCH));
+                "m-1", "m-1", "m-1", null, null, null, new MessageSource.InStream("Stream-1", 0, 0, 0, Instant.EPOCH));
 
         for (var delivery = 0; delivery < 2; delivery++)
             try (var _ = tracing.messageContext().handling("handle First", legacyEvent)) {
@@ -77,7 +79,7 @@ public class InMemoryMessageBusValuesTests {
     @Test
     public void aContinuingScopeWithoutAHandledMessageGivesRandomPublishedIds() {
         var lastEvent = new MessageMetadata(
-                "m-1", "c-1", "c-1", null, null, new MessageSource.InStream("Stream-1", 0, 0, 0, Instant.EPOCH));
+                "m-1", "c-1", "c-1", null, null, null, new MessageSource.InStream("Stream-1", 0, 0, 0, Instant.EPOCH));
 
         for (var attempt = 0; attempt < 2; attempt++)
             try (var _ = tracing.messageContext().continuing("continue", lastEvent)) {
@@ -88,8 +90,38 @@ public class InMemoryMessageBusValuesTests {
         assertThat(messageIds).hasSize(2).doesNotHaveDuplicates();
     }
 
+    @Test
+    public void aMessagePublishedForACustomerIsHandledForThatCustomerAndOneWithoutForNobody() {
+        try (var _ = tracing.messageContext().forCustomer("customer-1")) {
+            messageBus.publish(List.of(new First("a")));
+        }
+        messageBus.publish(List.of(new First("a")));
+
+        assertThat(customerIds).containsExactly("customer-1", null);
+    }
+
+    @Test
+    public void aContinuingScopeTakesTheCustomerIdOfTheLastEvent() {
+        var lastEvent = new MessageMetadata(
+                "m-1",
+                "c-1",
+                "c-1",
+                "customer-1",
+                null,
+                null,
+                new MessageSource.InStream("Stream-1", 0, 0, 0, Instant.EPOCH));
+
+        try (var _ = tracing.messageContext().continuing("continue", lastEvent)) {
+            messageBus.publish(List.of(new First("a")));
+        }
+
+        assertThat(customerIds).containsExactly("customer-1");
+    }
+
     private void observe() {
         messageIds.add(tracing.tracer().getBaggage(CAUSATION_ID).get());
         correlationIds.add(tracing.tracer().getBaggage(CORRELATION_ID).get());
+        var customer = tracing.tracer().getBaggage(CUSTOMER_ID);
+        customerIds.add(customer != null ? customer.get() : null);
     }
 }

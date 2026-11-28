@@ -6,6 +6,7 @@ public record MessageMetadata(
         String messageId,
         String correlationId,
         String causationId,
+        @Nullable String customerId,
         @Nullable String traceId,
         @Nullable String spanId,
         MessageSource source) {
@@ -15,6 +16,7 @@ public record MessageMetadata(
                 values.messageId(),
                 values.correlationId(),
                 values.causationId(),
+                values.customerId(),
                 values.traceId(),
                 values.spanId(),
                 source);

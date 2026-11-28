@@ -51,6 +51,6 @@ public class SandboxCheckoutInBrowserTests extends BrowserE2ESpecification {
 
     @Override
     protected boolean isAbout(Object message) {
-        return message.toString().contains(customer.customerId.toString());
+        return message.toString().contains(customer.customerId().toString());
     }
 }

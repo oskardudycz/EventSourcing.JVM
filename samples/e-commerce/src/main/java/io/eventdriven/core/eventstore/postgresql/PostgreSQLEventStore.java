@@ -345,6 +345,7 @@ public class PostgreSQLEventStore implements EventStore, AutoCloseable {
         var metadata = new LinkedHashMap<String, String>();
         metadata.put(MessageContext.CORRELATION_ID, values.correlationId());
         metadata.put(MessageContext.CAUSATION_ID, values.causationId());
+        if (values.customerId() != null) metadata.put(MessageContext.CUSTOMER_ID, values.customerId());
         if (values.traceId() != null) metadata.put(TRACE_ID, values.traceId());
         if (values.spanId() != null) metadata.put(SPAN_ID, values.spanId());
 
@@ -396,6 +397,7 @@ public class PostgreSQLEventStore implements EventStore, AutoCloseable {
                         message.messageId(),
                         correlationId,
                         metadata.getOrDefault(MessageContext.CAUSATION_ID, correlationId),
+                        metadata.get(MessageContext.CUSTOMER_ID),
                         metadata.get(TRACE_ID),
                         metadata.get(SPAN_ID),
                         new MessageSource.InStream(

@@ -1,7 +1,6 @@
 package io.eventdriven.ecommerce.payments.authorization;
 
 import java.time.OffsetDateTime;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.springframework.scheduling.annotation.Scheduled;
 
@@ -14,7 +13,7 @@ public class ScheduledPaymentTimeoutWorker {
         this.now = now;
     }
 
-    @Scheduled(fixedRate = 1, timeUnit = TimeUnit.MINUTES)
+    @Scheduled(fixedRateString = "${workers.interval}")
     public void handleAll() {
         worker.handle(now.get());
     }

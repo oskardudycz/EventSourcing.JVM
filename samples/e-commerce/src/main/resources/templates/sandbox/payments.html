@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payments · Sandbox</title>
+  <link rel="stylesheet" th:href="@{/css/shop.css}">
+</head>
+<body>
+<header class="topbar">
+  <span class="brand">Payment provider <span class="badge sandbox">Sandbox</span></span>
+</header>
+<main class="page">
+  <h1>Payments</h1>
+  <p class="muted">Every call the shop made to the payment provider, per payment. A fault you switch on makes that payment's calls fail: "Unreachable" fails all of them, "RefuseEverythingAfterAuthorizing" fails the capture, the cancel and the expiry, and "RefuseTheFirstCapture" fails the next capture only.</p>
+  <section class="card empty" th:if="${#lists.isEmpty(payments)}">
+    <p>No payments yet. Check out and pay for an order in the shop.</p>
+  </section>
+  <section class="card" th:unless="${#lists.isEmpty(payments)}">
+    <table class="lines">
+      <thead><tr><th>Payment</th><th>Calls</th><th>Faults</th></tr></thead>
+      <tbody>
+      <tr th:each="payment : ${payments}">
+        <td th:text="${payment.paymentTail()}">Payment</td>
+        <td><div th:each="call : ${payment.calls()}" th:text="${call}">capture:10.0</div></td>
+        <td class="actions">
+          <form th:each="fault : ${payment.faults()}" method="post"
+                th:action="@{/sandbox/payments/{p}/faults/{f}(p=${payment.paymentTail()},f=${fault.fault().name()})}">
+            <input type="hidden" name="on" th:value="${!fault.on()}">
+            <button class="button" type="submit" th:classappend="${fault.on()} ? 'primary'"
+                    th:text="(${fault.on()} ? 'Switch off: ' : 'Switch on: ') + ${fault.fault().name()}">Switch on</button>
+          </form>
+        </td>
+      </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>

@@ -7,7 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
-import java.util.Locale;
+import java.time.Duration;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,12 +18,31 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/shop")
 public class ShopPages {
     private static final String customerCookie = "customer";
+    private static final Duration loginLifetime = Duration.ofDays(30);
+
+    private record LoggedInCustomer(UUID customerId, String name) {
+        static @Nullable LoggedInCustomer from(@Nullable String cookie) {
+            if (cookie == null) return null;
+
+            var value = URLDecoder.decode(cookie, UTF_8).split(":", 2);
+            try {
+                return value.length == 2 ? new LoggedInCustomer(UUID.fromString(value[0]), value[1]) : null;
+            } catch (IllegalArgumentException notACustomerId) {
+                return null;
+            }
+        }
+
+        String cookie() {
+            return URLEncoder.encode("%s:%s".formatted(customerId, name), UTF_8);
+        }
+    }
 
     @GetMapping
-    public String start(@ModelAttribute("customerName") @Nullable String customerName) {
-        if (customerName == null) return "redirect:/shop/login";
+    public String start(@CookieValue(name = customerCookie, required = false) @Nullable String cookie) {
+        var customer = LoggedInCustomer.from(cookie);
+        if (customer == null) return "redirect:/shop/login";
 
-        return "redirect:/shop/customers/%s/products".formatted(customerIdOf(customerName));
+        return "redirect:/shop/customers/%s/products".formatted(customer.customerId());
     }
 
     @GetMapping("/login")
@@ -35,12 +54,14 @@ public class ShopPages {
     public String logIn(@RequestParam String name, HttpServletResponse response) {
         if (name.isBlank()) return "redirect:/shop/login";
 
-        var cookie = new Cookie(customerCookie, URLEncoder.encode(name.strip(), UTF_8));
+        var customer = new LoggedInCustomer(UUID.randomUUID(), name.strip());
+        var cookie = new Cookie(customerCookie, customer.cookie());
         cookie.setPath("/");
         cookie.setHttpOnly(true);
+        cookie.setMaxAge((int) loginLifetime.toSeconds());
         response.addCookie(cookie);
 
-        return "redirect:/shop/customers/%s/products".formatted(customerIdOf(name));
+        return "redirect:/shop/customers/%s/products".formatted(customer.customerId());
     }
 
     @PostMapping("/logout")
@@ -54,10 +75,6 @@ public class ShopPages {
         response.addCookie(cookie);
 
         return "redirect:/shop/login";
-    }
-
-    private static UUID customerIdOf(String name) {
-        return UUID.nameUUIDFromBytes(name.strip().toLowerCase(Locale.ROOT).getBytes(UTF_8));
     }
 
     @ControllerAdvice(basePackages = "io.eventdriven.ecommerce")
@@ -85,7 +102,8 @@ public class ShopPages {
         @ModelAttribute("customerName")
         public @Nullable String customerName(
                 @CookieValue(name = customerCookie, required = false) @Nullable String customer) {
-            return customer != null ? URLDecoder.decode(customer, UTF_8) : null;
+            var loggedIn = LoggedInCustomer.from(customer);
+            return loggedIn != null ? loggedIn.name() : null;
         }
     }
 }

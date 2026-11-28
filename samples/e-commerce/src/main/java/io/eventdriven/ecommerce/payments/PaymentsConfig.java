@@ -30,6 +30,7 @@ import io.eventdriven.ecommerce.payments.external.PaymentSummaryRepository;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -86,8 +87,8 @@ public class PaymentsConfig {
     }
 
     @Bean
-    public Payment.Validity paymentValidity() {
-        return Payment.Validity.of(Duration.ofHours(24));
+    public Payment.Validity paymentValidity(@Value("${payments.validity}") Duration validity) {
+        return Payment.Validity.of(validity);
     }
 
     @Bean

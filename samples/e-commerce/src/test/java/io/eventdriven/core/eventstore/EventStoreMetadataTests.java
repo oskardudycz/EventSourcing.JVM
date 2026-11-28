@@ -52,6 +52,45 @@ public abstract class EventStoreMetadataTests {
     }
 
     @Test
+    public void storedEventsKeepTheCustomerId() {
+        var delivered = new CopyOnWriteArrayList<MessageEnvelope<Object>>();
+        eventStore().subscribe("customer-" + UUID.randomUUID(), List.of(Opened.class), envelope -> {
+            if (envelope.metadata().stream().streamId().equals(streamId)) delivered.add(envelope);
+        });
+
+        try (var scope = context.forCustomer("customer-1")) {
+            eventStore().append(streamId, new Opened("cart"));
+        }
+
+        assertThat(readMetadata(streamId).getFirst().customerId()).isEqualTo("customer-1");
+        await().atMost(Duration.ofSeconds(10)).until(() -> !delivered.isEmpty());
+        assertThat(delivered.getFirst().metadata().customerId()).isEqualTo("customer-1");
+    }
+
+    @Test
+    public void anEventHandledBySubscriberPassesItsCustomerIdOn() {
+        eventStore().subscribe("customer-" + UUID.randomUUID(), List.of(Opened.class), envelope -> {
+            if (envelope.metadata().stream().streamId().equals(streamId))
+                eventStore().append(otherStreamId, new Added("cart", "caused"));
+        });
+
+        try (var scope = context.forCustomer("customer-1")) {
+            eventStore().append(streamId, new Opened("cart"));
+        }
+
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(readMetadata(otherStreamId)).hasSize(1));
+        assertThat(readMetadata(otherStreamId).getFirst().customerId()).isEqualTo("customer-1");
+    }
+
+    @Test
+    public void anEventAppendedWithNoCustomerHasNoCustomerId() {
+        eventStore().append(streamId, new Opened("cart"));
+
+        assertThat(readMetadata(streamId).getFirst().customerId()).isNull();
+    }
+
+    @Test
     public void aSubscriberHandlesTheEventInTheTraceOfItsAppend() {
         eventStore().subscribe("trace-" + UUID.randomUUID(), List.of(Opened.class), envelope -> {});
         var testSpan = tracing.tracer().nextSpan().name("test").start();

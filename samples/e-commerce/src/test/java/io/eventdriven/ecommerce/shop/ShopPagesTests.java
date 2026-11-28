@@ -1,11 +1,14 @@
 package io.eventdriven.ecommerce.shop;
 
 import static io.eventdriven.ecommerce.shop.ShopRequests.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpStatus.FOUND;
 import static org.springframework.http.HttpStatus.OK;
 
 import io.eventdriven.testing.api.ApiE2ESpecification;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,17 +35,63 @@ public class ShopPagesTests extends ApiE2ESpecification {
         @Test
         public void loggingInOpensTheProductsPageAndRemembersTheCustomer() {
             given().when(logIn(marty))
-                    .then(expectResponse(FOUND, redirectsTo(productsOf(marty)), settingCookie("customer=")));
+                    .then(expectResponse(
+                            FOUND,
+                            satisfying(response -> assertThat(response.headers().getLocation())
+                                    .isNotNull()
+                                    .satisfies(location -> assertThat(location.getRawPath())
+                                            .matches("/shop/customers/[0-9a-f-]{36}/products"))),
+                            settingCookie("customer=")));
         }
 
         @Test
-        public void theSameNameInAnyCaseLogsInAsTheSameCustomer() {
-            given().when(logIn("  marty mcfly ")).then(expectResponse(FOUND, redirectsTo(productsOf(marty))));
+        public void loggingInTwiceUnderOneNameGivesTwoCustomers() {
+            var firstBrowser = new ShopVisitor(restTestClient);
+            var secondBrowser = new ShopVisitor(restTestClient);
+
+            given(firstBrowser.logsInAs("Chloe"))
+                    .when(secondBrowser.logsInAs("Chloe"))
+                    .then(outcome -> assertThat(List.of(firstBrowser.customerId(), secondBrowser.customerId()))
+                            .doesNotHaveDuplicates()
+                            .doesNotContain(UUID.nameUUIDFromBytes("chloe".getBytes(UTF_8)))
+                            .allSatisfy(customerId -> assertThat(customerId.version())
+                                    .as("UUID version")
+                                    .isEqualTo(4)));
         }
 
         @Test
-        public void aLoggedInCustomerReturnsToTheirShop() {
-            given().when(openShopAs(marty)).then(expectResponse(FOUND, redirectsTo(productsOf(marty))));
+        public void aCustomerComingBackInTheSameBrowserKeepsTheirId() {
+            var chloe = new ShopVisitor(restTestClient);
+
+            given(chloe.logsInAs("Chloe"))
+                    .when(chloe.comesBack())
+                    .then(expectResponse(
+                            FOUND,
+                            satisfying(response -> assertThat(
+                                            response.headers().getLocation().getRawPath())
+                                    .isEqualTo(chloe.productsPage()))));
+        }
+
+        @Test
+        public void aCustomerComingBackFindsTheirCart() {
+            var chloe = new ShopVisitor(restTestClient);
+
+            given(
+                            chloe.logsInAs("Chloe"),
+                            chloe.addsToCart(DemoProducts.all().getFirst().id()),
+                            chloe.comesBack())
+                    .when(chloe.opensTheirProducts())
+                    .then(expectResponse(OK, htmlContaining("Cart (1)")));
+        }
+
+        @Test
+        public void theLoginCookieOutlivesTheBrowserSession() {
+            given().when(logIn(marty)).then(expectResponse(FOUND, settingCookie("customer=", "Max-Age=2592000")));
+        }
+
+        @Test
+        public void aCookieWithoutACustomerIdSendsTheVisitorToTheLogin() {
+            given().when(openShopWithCookie("Marty")).then(expectResponse(FOUND, redirectsTo("/shop/login")));
         }
     }
 
@@ -50,22 +99,31 @@ public class ShopPagesTests extends ApiE2ESpecification {
     public class Header {
         @Test
         public void theHeaderShowsWhoIsLoggedInAndHowToLogOut() {
-            given().when(productsPageAs(marty)).then(expectResponse(OK, htmlContaining(marty, "Log out")));
+            var customer = new ShopVisitor(restTestClient);
+
+            given(customer.logsInAs(marty))
+                    .when(customer.opensTheirProducts())
+                    .then(expectResponse(OK, htmlContaining(marty, "Log out")));
         }
 
         @Test
         public void theHeaderLinksTheOrdersAndTheDeveloperTools() {
-            given().when(productsPageAs(marty))
+            var customer = new ShopVisitor(restTestClient);
+
+            given(customer.logsInAs(marty))
+                    .when(customer.opensTheirProducts())
                     .then(expectResponse(
                             OK,
+                            satisfying(response -> assertThat(response.body())
+                                    .contains("/shop/customers/%s/orders".formatted(customer.customerId()))),
                             htmlContaining(
-                                    "/shop/customers/%s/orders".formatted(customerIdOf(marty)),
                                     "Developer tools",
                                     "href=\"http://localhost:3000\"",
                                     "href=\"/swagger-ui/index.html\"",
                                     "href=\"/springwolf/asyncapi-ui.html\"",
                                     "href=\"http://localhost:3001\"",
-                                    "href=\"/sandbox/warehouse\"")));
+                                    "href=\"/sandbox/warehouse\"",
+                                    "href=\"/sandbox/payments\"")));
         }
     }
 
@@ -73,7 +131,7 @@ public class ShopPagesTests extends ApiE2ESpecification {
     public class LoggingOut {
         @Test
         public void loggingOutForgetsTheCustomerAndReturnsToTheLogin() {
-            given().when(logOut(marty))
+            given().when(logOut())
                     .then(expectResponse(
                             FOUND,
                             redirectsTo("/shop/login"),

@@ -40,6 +40,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -96,8 +97,8 @@ public class OrdersConfig {
     }
 
     @Bean
-    public OrderFacade.PaymentTerms paymentTerms() {
-        return OrderFacade.PaymentTerms.within(Duration.ofDays(7));
+    public OrderFacade.PaymentTerms paymentTerms(@Value("${orders.payment-terms}") Duration timeToPay) {
+        return OrderFacade.PaymentTerms.within(timeToPay);
     }
 
     @Bean

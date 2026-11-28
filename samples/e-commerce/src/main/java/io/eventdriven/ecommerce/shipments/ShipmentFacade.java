@@ -8,12 +8,12 @@ import io.github.springwolf.core.asyncapi.annotations.AsyncListener;
 import io.github.springwolf.core.asyncapi.annotations.AsyncOperation;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
-import java.util.function.Function;
+import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 
 public class ShipmentFacade {
     private final CommandHandler<Shipment.Id, Shipment, ShipmentEvent> commandHandler;
-    private final Function<Shipment.ProductItem, Boolean> isProductAvailable;
+    private final BiPredicate<Shipment.Id, Shipment.ProductItem> isProductAvailable;
     private final Supplier<OffsetDateTime> now;
 
     public static String mapToStreamId(Shipment.Id shipmentId) {
@@ -22,7 +22,7 @@ public class ShipmentFacade {
 
     public ShipmentFacade(
             CommandHandler<Shipment.Id, Shipment, ShipmentEvent> commandHandler,
-            Function<Shipment.ProductItem, Boolean> isProductAvailable,
+            BiPredicate<Shipment.Id, Shipment.ProductItem> isProductAvailable,
             Supplier<OffsetDateTime> now) {
         this.commandHandler = commandHandler;
         this.isProductAvailable = isProductAvailable;
@@ -35,13 +35,15 @@ public class ShipmentFacade {
                             channelName = ShipmentsConfig.requests,
                             description = "Sets aside the requested products, or answers that they are out of stock."))
     public void reserveStock(ReserveStock command) {
+        var shipmentId = Shipment.Id.derivedFrom(command.referenceId());
         var decided = new ReserveStock(
                 command.referenceId(),
                 command.productItems(),
-                Arrays.stream(command.productItems()).allMatch(isProductAvailable::apply),
+                Arrays.stream(command.productItems())
+                        .allMatch(productItem -> isProductAvailable.test(shipmentId, productItem)),
                 now.get());
 
-        commandHandler.handle(Shipment.Id.derivedFrom(command.referenceId()), decided, ShipmentDecider::reserveStock);
+        commandHandler.handle(shipmentId, decided, ShipmentDecider::reserveStock);
     }
 
     @AsyncListener(

@@ -12,6 +12,7 @@ import static org.springframework.http.HttpStatus.SEE_OTHER;
 import io.eventdriven.ecommerce.orders.Order;
 import io.eventdriven.ecommerce.payments.Payment;
 import io.eventdriven.ecommerce.payments.PaymentCommand.ConfirmPaymentAuthorization;
+import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.ecommerce.shop.DemoProducts;
 import io.eventdriven.ecommerce.shoppingcarts.ShoppingCart;
 import io.eventdriven.testing.api.ApiE2ESpecification;
@@ -32,6 +33,7 @@ public class SandboxWarehousePageTests extends ApiE2ESpecification {
     private final Order.Id orderId =
             Order.Id.derivedFrom(ShoppingCart.Id.of(customerId, 1).value());
     private final Payment.Id paymentId = Payment.Id.derivedFrom(orderId.value());
+    private final Shipment.Id shipmentId = Shipment.Id.derivedFrom(orderId.value());
 
     private final TestStep[] placedOrder = {addProductItem(customerId, product, 2), checkOut(customerId, weakETag(0))};
     private final TestStep[] paidOrder = scenario(
@@ -125,6 +127,59 @@ public class SandboxWarehousePageTests extends ApiE2ESpecification {
             given(scenario(paidOrder, rejectPackage(orderId)))
                     .when(getOrderStatus(customerId, orderId))
                     .then(expectResponse(OK, body(Map.of("progress", "Canceled"))));
+        }
+
+        @Test
+        public void thePageListsTheRequestsOfEachShipment() {
+            given(paidOrder)
+                    .when(warehousePage())
+                    .then(expectResponse(
+                            OK,
+                            htmlContaining("stock-check:%s".formatted(product), "request:2x%s".formatted(product))));
+        }
+
+        @Test
+        public void switchingAFaultOnReturnsToTheWarehouse() {
+            given(placedOrder)
+                    .when(warehouseIsUnreachableFor(shipmentId))
+                    .then(expectResponse(SEE_OTHER, redirectsTo(warehouse)));
+        }
+
+        @Test
+        public void aShipmentWithAFaultSwitchedOnOffersToSwitchItOff() {
+            given(scenario(placedOrder, stockCheckFailsFor(shipmentId)))
+                    .when(warehousePage())
+                    .then(expectResponse(
+                            OK,
+                            htmlContaining(
+                                    "/sandbox/warehouse/shipments/%s/faults/StockCheckFails"
+                                            .formatted(shipmentId.tail()),
+                                    "Switch off: StockCheckFails")));
+        }
+
+        @Test
+        public void switchingAFaultOffLetsTheWarehouseTakeThePackage() {
+            given(scenario(
+                            placedOrder,
+                            warehouseIsUnreachableFor(shipmentId),
+                            switchShipmentFault(shipmentId, SandboxWarehouse.Fault.Unreachable, false),
+                            payNow(customerId, orderId, paymentId),
+                            publish(new ConfirmPaymentAuthorization(
+                                    paymentId, OffsetDateTime.now().plusDays(7)))))
+                    .when(sendPackage(orderId))
+                    .then(expectResponse(SEE_OTHER, redirectsTo(warehouse)));
+        }
+
+        @Test
+        public void aShipmentWhoseRequestFoundTheWarehouseUnreachableHasNoPackageToSend() {
+            given(scenario(
+                            placedOrder,
+                            warehouseIsUnreachableFor(shipmentId),
+                            payNow(customerId, orderId, paymentId),
+                            publish(new ConfirmPaymentAuthorization(
+                                    paymentId, OffsetDateTime.now().plusDays(7)))))
+                    .when(sendPackage(orderId))
+                    .then(expectResponse(NOT_FOUND));
         }
 
         @Test

@@ -216,6 +216,7 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
         var metadata = new LinkedHashMap<String, String>();
         metadata.put(CORRELATION_ID, values.correlationId());
         metadata.put(CAUSATION_ID, values.causationId());
+        if (values.customerId() != null) metadata.put(MessageContext.CUSTOMER_ID, values.customerId());
         if (values.traceId() != null) metadata.put(TRACE_ID, values.traceId());
         if (values.spanId() != null) metadata.put(SPAN_ID, values.spanId());
 
@@ -281,6 +282,7 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
                 messageId,
                 correlationId,
                 userMetadata.getOrDefault(CAUSATION_ID, correlationId),
+                userMetadata.get(MessageContext.CUSTOMER_ID),
                 userMetadata.get(TRACE_ID),
                 userMetadata.get(SPAN_ID),
                 new MessageSource.InStream(

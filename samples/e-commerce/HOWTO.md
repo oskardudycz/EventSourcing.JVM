@@ -105,7 +105,7 @@ With a JDK, Gradle runs the application from your local code next to the same se
 ./gradlew workshop
 ```
 
-The task starts the `workshop-services` Compose profile, which has every service above except the application, and runs the application with the `workshop` Spring profile. Add `-Pbus=rabbitmq` to use RabbitMQ. The application reaches the services on `localhost`, so this way doesn't run in a dev container, where Docker is the host's Docker; use the Docker-only way there.
+The task starts the `workshop-services` Compose profile, which has every service above except the application, and runs the application with the `workshop` Spring profile. Both ways use the same short deadlines, so a deadline passes within a session: a payment times out after 5 minutes, the provider holds the money for 10 minutes, a customer whose payment failed has 10 minutes to pay again, and the workers look for what is due every 15 seconds. Add `-Pbus=rabbitmq` to use RabbitMQ. The application reaches the services on `localhost`, so this way doesn't run in a dev container, where Docker is the host's Docker; use the Docker-only way there.
 
 When you stop the task, Spring Boot stops the services. To remove the services of either way, run `docker compose --profile workshop down`. Add `-v` to remove their data too.
 
@@ -115,11 +115,11 @@ Open <http://localhost:8080/shop>.
 
 ![The login page](./assets/howto/1-login.png)
 
-Type any name and click **Log in**. There is no password. The shop makes the customer id from the name, so the same name always gives you the same cart and the same orders. To start as a different customer, click **Log out** in the header and log in with another name.
+Type any name and click **Log in**. There is no password. The shop gives you a new random customer id and keeps it, with your name, in a cookie. So when you come back in the same browser, you get the same cart and the same orders. The id says nothing about your name: if you log in with the same name in another browser, or after **Log out**, you are a new customer.
 
 ## 3. Add products to the cart
 
-The shop opens the **Products** page. The header has links to your **Products**, **Cart** and **Orders**. **Developer tools** opens links to the sandbox warehouse (step 6), Swagger UI (step 7), Springwolf (step 8), EventCatalog (step 10) and Grafana (step 11). The header also shows your name.
+The shop opens the **Products** page. The header has links to your **Products**, **Cart** and **Orders**. **Developer tools** opens links to the sandbox warehouse (step 6), Swagger UI (step 7), Springwolf (step 8), the sandbox payments (step 9), EventCatalog (step 10) and Grafana (step 11). The header also shows your name.
 
 ![The products page](./assets/howto/2-products.png)
 
@@ -200,7 +200,7 @@ Each message on the page has a **Publish** button, which sends the message to th
 
 ## 9. Make a payment or a shipment fail
 
-In a real shop, a payment fails when the customer doesn't pay in time. In the sample, that time is 24 hours. You can make it happen at once, by sending the message that the payments module sends itself when the time runs out.
+In a real shop, a payment fails when the customer doesn't pay in time. In the sample, that time is 24 hours, or 5 minutes with the workshop setup. You can make it happen at once, by sending the message that the payments module sends itself when the time runs out.
 
 1. Add a product to the cart and check out, but don't pay.
 2. Copy the order's id from the address of the **Order status** page: the part after `/orders/`. It looks like `b7313efd-c0b2-3d42-bdf9-3eb4c7a5c2af-1`. The payment has the same id.
@@ -214,6 +214,8 @@ You can make a shipment fail on the sandbox warehouse page:
 
 - **Out of stock.** Add **Limited edition trail shoes** to the cart and check out. The warehouse doesn't have them, so the order shows **Out of stock** and offers only **Cancel order**. To try it with another product, click **Mark out of stock** next to it on the warehouse page.
 - **Rejected.** Pay for an order, then click **Reject** next to its package. The order is canceled: the payments module releases the money it held, and the shipments module puts the products back.
+
+Each sandbox can also fail for one payment or one shipment. Below the packages, the warehouse page lists every stock check and fulfillment request that the shop sent, per shipment, with a switch for each fault: **StockCheckFails** fails the shipment's stock check, and **Unreachable** fails its fulfillment request. A fault acts on the next request: check out, switch on **Unreachable** for the shipment, then pay, and the warehouse never gets the package. **Developer tools** › **Sandbox payments** lists every call that the shop made to the payment provider, per payment, such as `capture:200.0`, with three faults: **Unreachable** fails all of the payment's calls, **RefuseEverythingAfterAuthorizing** fails the capture, the cancel and the expiry, and **RefuseTheFirstCapture** fails the next capture only. Click the same button again to switch the fault off.
 
 ## 10. Browse the catalog in EventCatalog
 

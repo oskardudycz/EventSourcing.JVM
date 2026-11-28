@@ -36,7 +36,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Function;
+import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 import org.springdoc.core.customizers.GlobalOperationCustomizer;
 import org.springframework.beans.factory.InitializingBean;
@@ -92,6 +92,11 @@ public class ECommerceApplicationConfig {
                 tracer,
                 observations.getIfAvailable(() -> ObservationRegistry.NOOP),
                 meters.getIfAvailable(SimpleMeterRegistry::new));
+    }
+
+    @Bean
+    CustomerOfTheRequest customerOfTheRequest(MessageContext messageContext) {
+        return new CustomerOfTheRequest(messageContext);
     }
 
     @Bean
@@ -213,8 +218,11 @@ public class ECommerceApplicationConfig {
     }
 
     @Bean
-    SandboxPaymentGateway sandboxPaymentGateway(MessageBus messageBus, Supplier<OffsetDateTime> clock) {
-        return new SandboxPaymentGateway(messageBus, clock);
+    SandboxPaymentGateway sandboxPaymentGateway(
+            MessageBus messageBus,
+            Supplier<OffsetDateTime> clock,
+            @Value("${sandbox.authorization-hold}") Duration authorizationHold) {
+        return new SandboxPaymentGateway(messageBus, clock, authorizationHold);
     }
 
     @Bean
@@ -223,7 +231,7 @@ public class ECommerceApplicationConfig {
     }
 
     @Bean
-    Function<Shipment.ProductItem, Boolean> isProductAvailable(SandboxWarehouse warehouse) {
+    BiPredicate<Shipment.Id, Shipment.ProductItem> isProductAvailable(SandboxWarehouse warehouse) {
         return warehouse::isInStock;
     }
 }

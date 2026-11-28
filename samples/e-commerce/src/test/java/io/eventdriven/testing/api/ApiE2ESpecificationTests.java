@@ -241,7 +241,8 @@ public class ApiE2ESpecificationTests extends ApiE2ESpecification {
             Object message, String id, String correlationId, String causationId) {
         return new MessageEnvelope<>(
                 message,
-                new MessageMetadata(id, correlationId, causationId, null, null, new MessageSource.OnChannel("carts")));
+                new MessageMetadata(
+                        id, correlationId, causationId, null, null, null, new MessageSource.OnChannel("carts")));
     }
 
     private static MessageEnvelope<Object> appended(Object event, String id, String correlationId, String causationId) {
@@ -251,6 +252,7 @@ public class ApiE2ESpecificationTests extends ApiE2ESpecification {
                         id,
                         correlationId,
                         causationId,
+                        null,
                         null,
                         null,
                         new MessageSource.InStream("Cart-1", 0, 0, 0, Instant.EPOCH)));

@@ -38,7 +38,8 @@ public class ShopInBrowserTests extends BrowserE2ESpecification {
                         screenshot("6-order-completed"))
                 .when(marty.opensOrders())
                 .then(
-                        expectPageAt("/shop/customers/%s/orders".formatted(marty.customerId)),
+                        outcome -> expectPageAt("/shop/customers/%s/orders".formatted(marty.customerId()))
+                                .verify(outcome),
                         expectPageShowing("Marty McFly", "Completed"),
                         expectNoFailedResponses(),
                         expectScreenshot("7-orders"));

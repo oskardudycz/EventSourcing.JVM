@@ -7,18 +7,24 @@ import io.eventdriven.ecommerce.shipments.ShipmentCommand.DeliverPackage;
 import io.eventdriven.ecommerce.shipments.ShipmentCommand.RejectFulfillment;
 import io.eventdriven.ecommerce.shipments.fulfillment.FulfillmentService;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 
 /**
- * Stands in for the warehouse and its fulfillment service when the application runs. It keeps the stock and the
- * packages it was asked to send, and a person decides on the sandbox warehouse page what happens to each package.
+ * Stands in for the warehouse and its fulfillment service. It keeps the stock and the packages it was asked to send,
+ * and a person decides on the sandbox warehouse page what happens to each package. A fault switched on for a shipment
+ * makes its stock check or its requests fail.
  */
 public class SandboxWarehouse implements FulfillmentService {
     public static final String carrier = "Sandbox Express";
@@ -30,19 +36,31 @@ public class SandboxWarehouse implements FulfillmentService {
         Delivered
     }
 
+    public enum Fault {
+        Unreachable,
+        StockCheckFails
+    }
+
     public record Package(
             Shipment.Id shipmentId, Shipment.ProductItem[] productItems, Status status, Instant requestedAt) {}
+
+    public record ShipmentCalls(Shipment.Id shipmentId, List<String> requests, Set<Fault> faults) {}
 
     private final MessageBus messageBus;
     private final Set<UUID> outOfStock = ConcurrentHashMap.newKeySet();
     private final Map<Shipment.Id, Package> packages = new ConcurrentHashMap<>();
+    private final Map<Shipment.Id, List<String>> requests = Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Map<Shipment.Id, Set<Fault>> faults = new ConcurrentHashMap<>();
 
     public SandboxWarehouse(MessageBus messageBus, Set<UUID> outOfStock) {
         this.messageBus = messageBus;
         this.outOfStock.addAll(outOfStock);
     }
 
-    public boolean isInStock(Shipment.ProductItem productItem) {
+    public boolean isInStock(Shipment.Id shipmentId, Shipment.ProductItem productItem) {
+        record(shipmentId, "stock-check:%s".formatted(productItem.productId()));
+        failIf(shipmentId, has(shipmentId, Fault.StockCheckFails));
+
         return isInStock(productItem.productId());
     }
 
@@ -57,7 +75,40 @@ public class SandboxWarehouse implements FulfillmentService {
 
     @Override
     public void request(Shipment.Id shipmentId, Shipment.ProductItem[] productItems) {
+        record(
+                shipmentId,
+                "request:"
+                        + Arrays.stream(productItems)
+                                .map(item -> "%dx%s".formatted(item.quantity(), item.productId()))
+                                .collect(Collectors.joining(",")));
+        failIf(shipmentId, has(shipmentId, Fault.Unreachable));
+
         packages.putIfAbsent(shipmentId, new Package(shipmentId, productItems, Status.Waiting, Instant.now()));
+    }
+
+    public void switchOn(Shipment.Id shipmentId, Fault fault) {
+        faultsFor(shipmentId).add(fault);
+    }
+
+    public void switchOff(Shipment.Id shipmentId, Fault fault) {
+        faultsFor(shipmentId).remove(fault);
+    }
+
+    public Set<Fault> faultsOf(Shipment.Id shipmentId) {
+        return Set.copyOf(faultsFor(shipmentId));
+    }
+
+    public List<String> requestsFor(Shipment.Id shipmentId) {
+        return List.copyOf(requests.getOrDefault(shipmentId, List.of()));
+    }
+
+    public List<ShipmentCalls> shipments() {
+        synchronized (requests) {
+            return requests.keySet().stream()
+                    .map(shipmentId -> new ShipmentCalls(shipmentId, requestsFor(shipmentId), faultsOf(shipmentId)))
+                    .toList()
+                    .reversed();
+        }
     }
 
     public List<Package> packages() {
@@ -86,6 +137,24 @@ public class SandboxWarehouse implements FulfillmentService {
     public void deliver(Shipment.Id shipmentId) {
         if (moved(shipmentId, Status.Sent, Status.Delivered))
             messageBus.publish(List.of(new DeliverPackage(shipmentId)));
+    }
+
+    private void record(Shipment.Id shipmentId, String request) {
+        requests.computeIfAbsent(shipmentId, id -> new CopyOnWriteArrayList<>()).add(request);
+    }
+
+    private Set<Fault> faultsFor(Shipment.Id shipmentId) {
+        return faults.computeIfAbsent(shipmentId, id -> ConcurrentHashMap.newKeySet());
+    }
+
+    private boolean has(Shipment.Id shipmentId, Fault fault) {
+        return faultsFor(shipmentId).contains(fault);
+    }
+
+    private static void failIf(Shipment.Id shipmentId, boolean failing) {
+        if (failing)
+            throw new IllegalStateException(
+                    "The sandbox warehouse refused the request for shipment %s".formatted(shipmentId));
     }
 
     private boolean moved(Shipment.Id shipmentId, Status from, Status to) {

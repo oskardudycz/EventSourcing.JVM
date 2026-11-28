@@ -63,6 +63,31 @@
       </tbody>
     </table>
   </section>
+
+  <h1>Requests</h1>
+  <p class="muted">Every stock check and fulfillment request the shop sent, per shipment. A fault you switch on makes that shipment's requests fail: "StockCheckFails" fails its stock check, and "Unreachable" fails its fulfillment request.</p>
+  <section class="card empty" th:if="${#lists.isEmpty(shipments)}">
+    <p>No requests yet. Check out an order in the shop.</p>
+  </section>
+  <section class="card" th:unless="${#lists.isEmpty(shipments)}">
+    <table class="lines">
+      <thead><tr><th>Shipment</th><th>Requests</th><th>Faults</th></tr></thead>
+      <tbody>
+      <tr th:each="shipment : ${shipments}">
+        <td th:text="${shipment.order()}">Order</td>
+        <td><div th:each="request : ${shipment.requests()}" th:text="${request}">stock-check</div></td>
+        <td class="actions">
+          <form th:each="fault : ${shipment.faults()}" method="post"
+                th:action="@{/sandbox/warehouse/shipments/{s}/faults/{f}(s=${shipment.shipmentTail()},f=${fault.fault().name()})}">
+            <input type="hidden" name="on" th:value="${!fault.on()}">
+            <button class="button" type="submit" th:classappend="${fault.on()} ? 'primary'"
+                    th:text="(${fault.on()} ? 'Switch off: ' : 'Switch on: ') + ${fault.fault().name()}">Switch on</button>
+          </form>
+        </td>
+      </tr>
+      </tbody>
+    </table>
+  </section>
 </main>
 </body>
 </html>

@@ -39,6 +39,7 @@ public final class TestTracing {
                         List.of(
                                 MessageContext.CORRELATION_ID,
                                 MessageContext.CAUSATION_ID,
+                                MessageContext.CUSTOMER_ID,
                                 MessageContext.HANDLED_MESSAGE_ID),
                         Collections.emptyList()));
         observations
