@@ -327,6 +327,26 @@ test('a channel page shows its address and the protocols that carry it', async (
   await expect(content).toContainText('amqp');
 });
 
+test('the cancel endpoint page shows that it answers 202 Accepted', async ({ page }) => {
+  await page.goto('/docs/commands/CancelOrder/1.0.0');
+
+  const content = page.locator('main').first();
+  await expect(content).toContainText('202 Accepted');
+  await expect(content).not.toContainText('200 OK');
+});
+
+for (const [queue, binding] of Object.entries({
+  'orders-payments-responses': 'Bound to payments-responses with ecommerce.order.*',
+  'orders-shipments-responses': 'Bound to shipments-responses with ecommerce.order.*',
+  'orders-shopping_carts-external': 'Bound to shopping_carts-external with #',
+})) {
+  test(`the ${queue} channel page shows the channel and the pattern it binds with`, async ({ page }) => {
+    await page.goto(`/docs/channels/${queue}/1.0.0`);
+
+    await expect(page.locator('main').first()).toContainText(binding);
+  });
+}
+
 for (const [id, state] of Object.entries({ order: 'ClosedUnpaid', payment: 'CaptureRequested', shipment: 'FulfillmentRequested' })) {
   test(`${id} entity page draws the aggregate's states`, async ({ page }) => {
     await page.goto(`/docs/entities/${id}/1.0.0`);

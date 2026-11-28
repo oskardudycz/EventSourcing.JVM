@@ -42,6 +42,9 @@ public sealed interface OrderEvent {
     record OrderPaymentRetried(Order.Id orderId, Payment.Id paymentId, double amount, OffsetDateTime retriedAt)
             implements OrderEvent {}
 
+    record OrderPaymentReleaseRequested(Order.Id orderId, Payment.Id paymentId, OffsetDateTime requestedAt)
+            implements OrderEvent {}
+
     record OrderClosedUnpaid(Order.Id orderId, OffsetDateTime closedAt) implements OrderEvent {}
 
     record OrderCompleted(Order.Id orderId, OffsetDateTime completedAt) implements OrderEvent {}

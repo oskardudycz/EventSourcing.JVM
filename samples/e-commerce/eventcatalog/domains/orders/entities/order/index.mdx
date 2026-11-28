@@ -71,7 +71,7 @@ The order holds one status for each participant:
 
 | Participant | Statuses |
 |---|---|
-| payment | `Pending` → `Authorized` → `Captured` (only after `Sent`), or `Failed`; paying again goes from `Failed` to `Retrying` and then `Authorized`, before the confirmation or after `Sent` |
+| payment | `Pending` → `Authorized` → `Captured` (only after `Sent`), or `Failed`; paying again goes from `Failed` to `Retrying` and then `Authorized`, before the confirmation or after `Sent`; on a canceled order, a late authorization of the current payment also makes it `Authorized`, once the order asked to release it |
 | shipment | `Pending` → `Reserved` → `Sent`, or `Failed` (out of stock), or `Rejected` (the products are still reserved) |
 
 and goes through these statuses itself:
@@ -84,6 +84,7 @@ stateDiagram-v2
     Confirmed --> Completed: package sent and customer charged
     Confirmed --> Canceled: the fulfillment service rejects the request, or the authorization expires before the package is sent
     Confirmed --> ClosedUnpaid: CloseUnpaidOrder at dueAt, after the package was sent
+    ClosedUnpaid --> Completed: the customer pays the payment made again and is charged
     Completed --> [*]
     Canceled --> [*]
     ClosedUnpaid --> [*]

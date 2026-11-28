@@ -229,6 +229,17 @@ public class OrderSaga {
         messageBus.publish(compensations);
     }
 
+    @AsyncPublisher(
+            operation =
+                    @AsyncOperation(
+                            channelName = PaymentsConfig.requests,
+                            payloadType = PaymentCommand.CancelPayment.class,
+                            description =
+                                    "Cancels a payment that the customer authorized after the order was canceled."))
+    public void onOrderPaymentReleaseRequested(OrderEvent.OrderPaymentReleaseRequested event) {
+        messageBus.publish(List.of(new PaymentCommand.CancelPayment(event.paymentId())));
+    }
+
     private static Order.PricedProductItem[] toOrderItems(ShoppingCartExternalEvent.ShoppingCartCheckedOut event) {
         return Arrays.stream(event.productItems())
                 .map(pi -> new Order.PricedProductItem(pi.productId(), pi.quantity(), pi.unitPrice()))

@@ -277,4 +277,6 @@ The order's `OrderCanceled` carries where both participants stood, and the saga 
 | `shipmentStatus = Reserved` | `ReleaseStock` |
 | anything else | nothing, because there is nothing to release |
 
+A customer can cancel while the payment still waits, and then pay on the provider's page, which stays open. The authorization then reaches a canceled order whose `OrderCanceled` said `NotAuthorized`. The order records `OrderPaymentReleaseRequested` with that `paymentId`, once, and the saga sends `CancelPayment`, so no money stays held.
+
 The [README](https://github.com/oskardudycz/EventSourcing.JVM/tree/main/samples/e-commerce#when-a-step-fails) explains the failures, paying again and the deadlines.

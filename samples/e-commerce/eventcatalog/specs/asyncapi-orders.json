@@ -68,6 +68,7 @@
           "$ref": "#/components/messages/io.eventdriven.ecommerce.payments.external.PaymentExternalEvent.PaymentFailed"
         }
       },
+      "description": "Bound to `payments-responses` with `ecommerce.order.*`.",
       "bindings": {}
     },
     "orders-shipments-responses": {
@@ -83,6 +84,7 @@
           "$ref": "#/components/messages/io.eventdriven.ecommerce.shipments.external.ShipmentExternalEvent.StockReserved"
         }
       },
+      "description": "Bound to `shipments-responses` with `ecommerce.order.*`.",
       "bindings": {}
     },
     "orders-shopping_carts-external": {
@@ -92,6 +94,7 @@
           "$ref": "#/components/messages/io.eventdriven.ecommerce.shoppingcarts.external.ShoppingCartExternalEvent.ShoppingCartCheckedOut"
         }
       },
+      "description": "Bound to `shopping_carts-external` with `#`.",
       "bindings": {}
     },
     "payments-requests": {
@@ -1598,6 +1601,22 @@
       "messages": [
         {
           "$ref": "#/channels/payments-requests/messages/io.eventdriven.ecommerce.payments.PaymentCommand.CapturePayment"
+        }
+      ]
+    },
+    "payments-requests_send_onOrderPaymentReleaseRequested": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/payments-requests"
+      },
+      "title": "payments-requests_send",
+      "description": "Cancels a payment that the customer authorized after the order was canceled.",
+      "bindings": {
+        "x-in-memory": {}
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/payments-requests/messages/io.eventdriven.ecommerce.payments.PaymentCommand.CancelPayment"
         }
       ]
     },
