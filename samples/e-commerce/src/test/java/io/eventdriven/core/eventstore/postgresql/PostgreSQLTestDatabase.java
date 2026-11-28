@@ -3,10 +3,10 @@ package io.eventdriven.core.eventstore.postgresql;
 import com.zaxxer.hikari.HikariDataSource;
 import io.eventdriven.testing.TestDatabases;
 
-final class PostgreSQLTestDatabase {
+public final class PostgreSQLTestDatabase {
     private PostgreSQLTestDatabase() {}
 
-    static HikariDataSource dataSource() {
+    public static HikariDataSource dataSource() {
         var postgreSQL = TestDatabases.newPostgreSQLDatabase();
         var dataSource = new HikariDataSource();
         dataSource.setJdbcUrl(postgreSQL.url());

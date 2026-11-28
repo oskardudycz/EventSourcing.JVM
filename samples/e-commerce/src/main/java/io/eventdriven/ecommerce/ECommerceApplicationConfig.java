@@ -2,6 +2,8 @@ package io.eventdriven.ecommerce;
 
 import io.eventdriven.core.configuration.Settings;
 import io.eventdriven.core.eventstore.EventStore;
+import io.eventdriven.core.eventstore.faults.FaultyEventStore;
+import io.eventdriven.core.eventstore.faults.SubscriptionFaults;
 import io.eventdriven.core.eventstore.inmemory.InMemoryEventStore;
 import io.eventdriven.core.eventstore.kurrentdb.KurrentDBEventStore;
 import io.eventdriven.core.eventstore.postgresql.PostgreSQLEventStore;
@@ -11,6 +13,8 @@ import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.core.messaging.MessageFailureStrategy;
 import io.eventdriven.core.messaging.MessageQueue;
 import io.eventdriven.core.messaging.MessageRoutes;
+import io.eventdriven.core.messaging.faults.FaultyMessageBus;
+import io.eventdriven.core.messaging.faults.MessageFaults;
 import io.eventdriven.core.messaging.inmemory.InMemoryMessageBus;
 import io.eventdriven.core.messaging.kafka.KafkaMessageBus;
 import io.eventdriven.core.messaging.rabbitmq.RabbitMQMessageBus;
@@ -115,6 +119,16 @@ public class ECommerceApplicationConfig {
     }
 
     @Bean
+    SubscriptionFaults subscriptionFaults() {
+        return new SubscriptionFaults();
+    }
+
+    @Bean
+    MessageFaults messageFaults(Supplier<OffsetDateTime> clock) {
+        return new MessageFaults(clock);
+    }
+
+    @Bean
     EventStore eventStore(
             @Value("${eventstore.type}") String type,
             @Value("${kurrentdb.connectionstring}") String kurrentDBConnectionString,
@@ -124,8 +138,9 @@ public class ECommerceApplicationConfig {
             MessageContext messageContext,
             MessageSerializer serializer,
             ObjectProvider<ObservationRegistry> observations,
-            SubscriptionCheckpoints checkpoints) {
-        return switch (type) {
+            SubscriptionCheckpoints checkpoints,
+            SubscriptionFaults faults) {
+        var store = switch (type) {
             case "in-memory" -> new InMemoryEventStore(messageContext, serializer);
             case "kurrentdb" ->
                 KurrentDBEventStore.connectingTo(
@@ -147,6 +162,8 @@ public class ECommerceApplicationConfig {
                         Duration.ofMillis(100));
             default -> throw Settings.unknownValue("eventstore.type", type, "in-memory", "kurrentdb", "postgresql");
         };
+
+        return new FaultyEventStore(store, faults, messageContext);
     }
 
     @Bean
@@ -178,8 +195,9 @@ public class ECommerceApplicationConfig {
             ObjectProvider<KafkaTemplate<String, byte[]>> deadLetterTemplate,
             List<MessageRoutes> routes,
             List<MessageChannel> channels,
-            List<MessageQueue> queues) {
-        return switch (type) {
+            List<MessageQueue> queues,
+            MessageFaults faults) {
+        var bus = switch (type) {
             case "in-memory" -> new InMemoryMessageBus(messageContext, routes, channels, queues);
             case "kafka" ->
                 KafkaMessageBus.connectingTo(
@@ -215,19 +233,23 @@ public class ECommerceApplicationConfig {
                         queues);
             default -> throw Settings.unknownValue("messaging.bus", type, "in-memory", "kafka", "rabbitmq");
         };
+
+        return new FaultyMessageBus(bus, faults, messageContext);
     }
 
     @Bean
     SandboxPaymentGateway sandboxPaymentGateway(
             MessageBus messageBus,
+            MessageContext messageContext,
             Supplier<OffsetDateTime> clock,
             @Value("${sandbox.authorization-hold}") Duration authorizationHold) {
-        return new SandboxPaymentGateway(messageBus, clock, authorizationHold);
+        return new SandboxPaymentGateway(messageBus, messageContext, clock, authorizationHold);
     }
 
     @Bean
-    SandboxWarehouse sandboxWarehouse(MessageBus messageBus) {
-        return new SandboxWarehouse(messageBus, Set.of(DemoProducts.soldOut().id()));
+    SandboxWarehouse sandboxWarehouse(MessageBus messageBus, MessageContext messageContext) {
+        return new SandboxWarehouse(
+                messageBus, messageContext, Set.of(DemoProducts.soldOut().id()));
     }
 
     @Bean

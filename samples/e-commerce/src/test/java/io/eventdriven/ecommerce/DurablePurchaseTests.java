@@ -4,10 +4,12 @@ import static io.eventdriven.ecommerce.payments.PaymentRequests.providerRefusesE
 import static io.eventdriven.ecommerce.shipments.ShipmentRequests.warehouseSendsThePackage;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.eventdriven.core.eventstore.faults.SubscriptionFaults;
+import io.eventdriven.core.eventstore.faults.SubscriptionFaults.EventMatch;
+import io.eventdriven.core.eventstore.faults.SubscriptionFaults.FailOnceAfterHandling;
 import io.eventdriven.core.subscriptions.SubscriptionCheckpoints;
 import io.eventdriven.ecommerce.orders.OrderEvent.OrderPaymentCaptured;
 import io.eventdriven.ecommerce.orders.OrderFacade;
-import io.eventdriven.testing.eventstore.FailingSubscriptions;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,7 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 /** Purchases on the stores that keep their subscriptions' checkpoints and deliver an event again after a failure. */
 public abstract class DurablePurchaseTests extends PurchaseTests {
     @Autowired
-    private FailingSubscriptions failingSubscriptions;
+    private SubscriptionFaults subscriptionFaults;
 
     @Autowired
     private SubscriptionCheckpoints checkpoints;
@@ -24,14 +26,14 @@ public abstract class DurablePurchaseTests extends PurchaseTests {
     public void aSubscriptionFailingOnceAfterTheCaptureStillCountsTheRevenueOnce() {
         var orderStream = OrderFacade.mapToStreamId(orderId);
 
-        given(paidOrder, failingSubscriptions.failOnceAfterHandling(orderStream, OrderPaymentCaptured.class))
+        given(paidOrder, everySubscriptionFailsOnceAfterHandlingTheCapture())
                 .when(warehouseSendsThePackage(shipmentId))
                 .then(
                         expectAppended("OrderPaymentCaptured", 1),
                         expectMetric("ecommerce.order.revenue", Map.of(), 1),
-                        outcome -> assertThat(failingSubscriptions.subscriptionsHandling(OrderPaymentCaptured.class))
+                        outcome -> assertThat(subscriptionFaults.subscriptionsHandling(OrderPaymentCaptured.class))
                                 .isNotEmpty()
-                                .allSatisfy(subscription -> assertThat(failingSubscriptions.deliveriesOf(
+                                .allSatisfy(subscription -> assertThat(subscriptionFaults.deliveriesOf(
                                                 subscription, orderStream, OrderPaymentCaptured.class))
                                         .as("Deliveries of OrderPaymentCaptured to %s", subscription)
                                         .isEqualTo(2)));
@@ -57,5 +59,10 @@ public abstract class DurablePurchaseTests extends PurchaseTests {
         assertThat(gauge).as("Gauge %s", name).isNotNull();
 
         return gauge.value();
+    }
+
+    private TestStep everySubscriptionFailsOnceAfterHandlingTheCapture() {
+        return (TestAction) () -> subscriptionFaults.switchOn(new FailOnceAfterHandling(
+                EventMatch.inEverySubscription(OrderPaymentCaptured.class, customerId.toString())));
     }
 }

@@ -9,11 +9,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import io.eventdriven.core.eventstore.EventStore;
+import io.eventdriven.core.eventstore.faults.FaultyEventStore;
 import io.eventdriven.core.eventstore.inmemory.InMemoryEventStore;
 import io.eventdriven.core.eventstore.kurrentdb.KurrentDBEventStore;
 import io.eventdriven.core.eventstore.postgresql.PostgreSQLEventStore;
 import io.eventdriven.core.messaging.MessageBus;
 import io.eventdriven.core.messaging.MessageQueue;
+import io.eventdriven.core.messaging.faults.FaultyMessageBus;
 import io.eventdriven.core.messaging.inmemory.InMemoryMessageBus;
 import io.eventdriven.core.messaging.kafka.KafkaMessageBus;
 import io.eventdriven.core.messaging.rabbitmq.RabbitMQMessageBus;
@@ -88,7 +90,8 @@ public class ECommerceSettingsTests {
             value = {
                 "messaging.bus | kafak | in-memory, kafka, rabbitmq",
                 "eventstore.type | kurentdb | in-memory, kurrentdb, postgresql",
-                "projections.database | mysql | h2, postgresql"
+                "projections.database | mysql | h2, postgresql",
+                "workshop.scenario | corelation | tools, correlation, idempotency, delivery-guarantees, concurrency-and-consistency, compensation-and-deadlines, tests, incident-01, incident-02, incident-03, incident-04, incident-05, incident-06"
             })
     public void startFailsNamingTheSettingAndItsAllowedValues(String setting, String value, String allowedValues) {
         var application = new SpringApplicationBuilder(Application.class)
@@ -116,7 +119,10 @@ public class ECommerceSettingsTests {
 
         @Test
         public void kurrentDBSettingSelectsTheKurrentDBEventStore() {
-            assertThat(eventStore).isInstanceOf(KurrentDBEventStore.class);
+            assertThat(eventStore)
+                    .isInstanceOfSatisfying(
+                            FaultyEventStore.class,
+                            store -> assertThat(store.decorated()).isInstanceOf(KurrentDBEventStore.class));
         }
     }
 
@@ -134,7 +140,10 @@ public class ECommerceSettingsTests {
 
         @Test
         public void kafkaSettingSelectsTheKafkaMessageBusAndDeclaresTheModulesChannels() {
-            assertThat(messageBus).isInstanceOf(KafkaMessageBus.class);
+            assertThat(messageBus)
+                    .isInstanceOfSatisfying(
+                            FaultyMessageBus.class,
+                            bus -> assertThat(bus.decorated()).isInstanceOf(KafkaMessageBus.class));
             assertThat(KafkaTopics.namesContaining(TestDatabases.kafkaBootstrapServers(), "payments-"))
                     .contains("payments-requests", "payments-responses", "payments-internal");
         }
@@ -154,7 +163,10 @@ public class ECommerceSettingsTests {
 
         @Test
         public void rabbitMQSettingSelectsTheRabbitMQMessageBusAndDeclaresTheModulesChannels() {
-            assertThat(messageBus).isInstanceOf(RabbitMQMessageBus.class);
+            assertThat(messageBus)
+                    .isInstanceOfSatisfying(
+                            FaultyMessageBus.class,
+                            bus -> assertThat(bus.decorated()).isInstanceOf(RabbitMQMessageBus.class));
             assertThat(new RabbitMQManagement(TestDatabases.rabbitMQ()).exchangeNames())
                     .contains("payments-requests", "payments-responses", "payments-internal");
         }
@@ -306,7 +318,10 @@ public class ECommerceSettingsTests {
             var result = eventStore.append(streamId, new Opened("cart"));
 
             assertThat(environment.getProperty("projections.database")).isEqualTo("h2");
-            assertThat(eventStore).isInstanceOf(PostgreSQLEventStore.class);
+            assertThat(eventStore)
+                    .isInstanceOfSatisfying(
+                            FaultyEventStore.class,
+                            store -> assertThat(store.decorated()).isInstanceOf(PostgreSQLEventStore.class));
             assertThat(result.succeeded()).isTrue();
         }
 
@@ -335,8 +350,14 @@ public class ECommerceSettingsTests {
         public void inMemoryProfileSelectsTheInMemoryBusAndStore() {
             assertThat(environment.getProperty("messaging.bus")).isEqualTo("in-memory");
             assertThat(environment.getProperty("eventstore.type")).isEqualTo("in-memory");
-            assertThat(messageBus).isInstanceOf(InMemoryMessageBus.class);
-            assertThat(eventStore).isInstanceOf(InMemoryEventStore.class);
+            assertThat(messageBus)
+                    .isInstanceOfSatisfying(
+                            FaultyMessageBus.class,
+                            bus -> assertThat(bus.decorated()).isInstanceOf(InMemoryMessageBus.class));
+            assertThat(eventStore)
+                    .isInstanceOfSatisfying(
+                            FaultyEventStore.class,
+                            store -> assertThat(store.decorated()).isInstanceOf(InMemoryEventStore.class));
         }
 
         @Test
@@ -412,8 +433,14 @@ public class ECommerceSettingsTests {
 
         @Test
         public void withNoSettingsTheApplicationUsesKafkaKurrentDBAndPostgreSQL() throws SQLException {
-            assertThat(messageBus).isInstanceOf(KafkaMessageBus.class);
-            assertThat(eventStore).isInstanceOf(KurrentDBEventStore.class);
+            assertThat(messageBus)
+                    .isInstanceOfSatisfying(
+                            FaultyMessageBus.class,
+                            bus -> assertThat(bus.decorated()).isInstanceOf(KafkaMessageBus.class));
+            assertThat(eventStore)
+                    .isInstanceOfSatisfying(
+                            FaultyEventStore.class,
+                            store -> assertThat(store.decorated()).isInstanceOf(KurrentDBEventStore.class));
             try (var connection = dataSource.getConnection()) {
                 assertThat(connection.getMetaData().getDatabaseProductName()).isEqualTo("PostgreSQL");
             }
@@ -600,7 +627,10 @@ public class ECommerceSettingsTests {
             try (var context = application.run()) {
                 assertThat(context.getEnvironment().getProperty("spring.docker.compose.enabled"))
                         .isEqualTo("false");
-                assertThat(context.getBean(MessageBus.class)).isInstanceOf(InMemoryMessageBus.class);
+                assertThat(context.getBean(MessageBus.class))
+                        .isInstanceOfSatisfying(
+                                FaultyMessageBus.class,
+                                bus -> assertThat(bus.decorated()).isInstanceOf(InMemoryMessageBus.class));
             }
         }
     }

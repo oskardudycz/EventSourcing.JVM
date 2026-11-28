@@ -1,5 +1,7 @@
 import com.github.gradle.node.npm.task.NpmTask
 import com.github.gradle.node.npm.task.NpxTask
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
 
 plugins {
   id 'java'
@@ -136,13 +138,35 @@ tasks.register('e2eTest', Test) {
 
 def workshopBuses = ['kafka', 'rabbitmq']
 
+// Gradle closes a build service when the build ends, also when Ctrl+C cancels it, so the shopper stops with the task.
+abstract class WorkshopShopper implements BuildService<BuildServiceParameters.None>, AutoCloseable {
+  private Process process
+
+  void start(List<String> command, Map<String, String> environment, File log) {
+    log.parentFile.mkdirs()
+    def builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log)
+    builder.environment().putAll(environment)
+    process = builder.start()
+  }
+
+  @Override
+  void close() {
+    process?.destroy()
+  }
+}
+
+def workshopShopper = gradle.sharedServices.registerIfAbsent('workshopShopper', WorkshopShopper) {}
+
 tasks.register('workshop', org.springframework.boot.gradle.tasks.run.BootRun) {
   group = 'application'
-  description = 'Runs the workshop from the local code: starts the workshop-services Compose profile and the app. Pick the scenario with -Pscenario=<name> and the bus with -Pbus=kafka or -Pbus=rabbitmq.'
+  description = 'Runs the workshop from the local code: starts the workshop-services Compose profile, the app and the shopper. Pick the scenario with -Pscenario=<name> and the bus with -Pbus=kafka or -Pbus=rabbitmq.'
   classpath = sourceSets.main.runtimeClasspath + configurations.developmentOnly
   mainClass = 'io.eventdriven.ecommerce.Application'
   def bus = providers.gradleProperty('bus').orElse('kafka')
   def scenario = providers.gradleProperty('scenario')
+  def shopPort = providers.environmentVariable('SHOP_PORT').orElse('8080')
+  def shopperLog = layout.buildDirectory.file('workshop/shopper.log')
+  usesService(workshopShopper)
   doFirst {
     if (!workshopBuses.contains(bus.get())) {
       throw new GradleException("The workshop doesn't run on bus '${bus.get()}'. Allowed values: ${workshopBuses.join(', ')}")
@@ -152,6 +176,18 @@ tasks.register('workshop', org.springframework.boot.gradle.tasks.run.BootRun) {
     if (scenario.isPresent()) {
       environment 'WORKSHOP_SCENARIO', scenario.get()
     }
+
+    def shopperEnvironment = ['SHOP_URL': "http://localhost:${shopPort.get()}".toString()]
+    if (scenario.isPresent()) {
+      shopperEnvironment['WORKSHOP_SCENARIO'] = scenario.get()
+    }
+    workshopShopper.get().start(
+      [javaLauncher.get().executablePath.asFile.absolutePath,
+       '-cp', sourceSets.main.runtimeClasspath.asPath,
+       'io.eventdriven.ecommerce.workshop.shopper.Shopper'],
+      shopperEnvironment,
+      shopperLog.get().asFile)
+    logger.lifecycle("The shopper runs next to the application and writes to ${shopperLog.get().asFile}")
   }
 }
 

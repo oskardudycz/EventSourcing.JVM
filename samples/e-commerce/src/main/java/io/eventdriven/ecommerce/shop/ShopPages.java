@@ -17,11 +17,12 @@ import org.springframework.web.bind.annotation.*;
 @Controller
 @RequestMapping("/shop")
 public class ShopPages {
-    private static final String customerCookie = "customer";
     private static final Duration loginLifetime = Duration.ofDays(30);
 
-    private record LoggedInCustomer(UUID customerId, String name) {
-        static @Nullable LoggedInCustomer from(@Nullable String cookie) {
+    public static final String customerCookie = "customer";
+
+    public record LoggedInCustomer(UUID customerId, String name) {
+        public static @Nullable LoggedInCustomer from(@Nullable String cookie) {
             if (cookie == null) return null;
 
             var value = URLDecoder.decode(cookie, UTF_8).split(":", 2);
@@ -54,7 +55,10 @@ public class ShopPages {
     public String logIn(@RequestParam String name, HttpServletResponse response) {
         if (name.isBlank()) return "redirect:/shop/login";
 
-        var customer = new LoggedInCustomer(UUID.randomUUID(), name.strip());
+        return logIn(new LoggedInCustomer(UUID.randomUUID(), name.strip()), response);
+    }
+
+    public static String logIn(LoggedInCustomer customer, HttpServletResponse response) {
         var cookie = new Cookie(customerCookie, customer.cookie());
         cookie.setPath("/");
         cookie.setHttpOnly(true);

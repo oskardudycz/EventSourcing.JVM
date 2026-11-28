@@ -59,7 +59,7 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
     @Autowired
     private SandboxWarehouse warehouse;
 
-    private final UUID customerId = UUID.randomUUID();
+    protected final UUID customerId = UUID.randomUUID();
     private final ProductItem shoes = new ProductItem(UUID.randomUUID(), 2);
     private final double totalPrice = shoes.quantity() * unitPrice;
     private final ShoppingCart.Id cartId = ShoppingCart.Id.of(customerId, 1);

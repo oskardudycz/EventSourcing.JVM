@@ -212,6 +212,20 @@ services:
       - kafka
       - rabbitmq
 
+  shopper:
+    profiles: [ workshop ]
+    image: ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce:${ECOMMERCE_IMAGE_TAG:-latest}
+    entrypoint: [ "java", "-cp", "e-commerce.jar", "-Dloader.main=io.eventdriven.ecommerce.workshop.shopper.Shopper", "org.springframework.boot.loader.launch.PropertiesLauncher" ]
+    environment:
+      SHOP_URL: http://ecommerce:8080
+      WORKSHOP_SCENARIO:
+    restart: unless-stopped
+    depends_on:
+      ecommerce:
+        condition: service_started
+    networks:
+      - default
+
 networks:
   kafka:
     driver: bridge

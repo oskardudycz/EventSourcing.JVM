@@ -1,6 +1,7 @@
 package io.eventdriven.ecommerce.shipments.sandbox;
 
 import io.eventdriven.core.messaging.MessageBus;
+import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.ecommerce.shipments.ShipmentCommand.ConfirmPackageSent;
 import io.eventdriven.ecommerce.shipments.ShipmentCommand.DeliverPackage;
@@ -51,9 +52,12 @@ public class SandboxWarehouse implements FulfillmentService {
     private final Map<Shipment.Id, Package> packages = new ConcurrentHashMap<>();
     private final Map<Shipment.Id, List<String>> requests = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<Shipment.Id, Set<Fault>> faults = new ConcurrentHashMap<>();
+    private final Map<String, Set<Fault>> customerFaults = new ConcurrentHashMap<>();
+    private final MessageContext context;
 
-    public SandboxWarehouse(MessageBus messageBus, Set<UUID> outOfStock) {
+    public SandboxWarehouse(MessageBus messageBus, MessageContext context, Set<UUID> outOfStock) {
         this.messageBus = messageBus;
+        this.context = context;
         this.outOfStock.addAll(outOfStock);
     }
 
@@ -92,6 +96,18 @@ public class SandboxWarehouse implements FulfillmentService {
 
     public void switchOff(Shipment.Id shipmentId, Fault fault) {
         faultsFor(shipmentId).remove(fault);
+    }
+
+    public void switchOnForCustomer(String customerId, Fault fault) {
+        faultsOfCustomer(customerId).add(fault);
+    }
+
+    public void switchOffForCustomer(String customerId, Fault fault) {
+        faultsOfCustomer(customerId).remove(fault);
+    }
+
+    public boolean isOnForCustomer(String customerId, Fault fault) {
+        return faultsOfCustomer(customerId).contains(fault);
     }
 
     public Set<Fault> faultsOf(Shipment.Id shipmentId) {
@@ -147,8 +163,15 @@ public class SandboxWarehouse implements FulfillmentService {
         return faults.computeIfAbsent(shipmentId, id -> ConcurrentHashMap.newKeySet());
     }
 
+    private Set<Fault> faultsOfCustomer(String customerId) {
+        return customerFaults.computeIfAbsent(customerId, id -> ConcurrentHashMap.newKeySet());
+    }
+
     private boolean has(Shipment.Id shipmentId, Fault fault) {
-        return faultsFor(shipmentId).contains(fault);
+        return faultsFor(shipmentId).contains(fault)
+                || context.customerId()
+                        .map(customerId -> faultsOfCustomer(customerId).contains(fault))
+                        .orElse(false);
     }
 
     private static void failIf(Shipment.Id shipmentId, boolean failing) {

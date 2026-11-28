@@ -61,7 +61,8 @@ public class InMemoryMessageBus implements MessageBus {
                         .get(message.getClass().getTypeName());
 
                 if (handlers != null)
-                    try (var _ = context.publishing(values)) {
+                    try (MessageContext.Scope _ = context.sendsTraceContext() ? () -> {} : context.outsideOfTheTrace();
+                            var _ = context.publishing(values)) {
                         var metadata = context.received(values.messageId(), new MessageSource.InQueue(binding.queue()));
 
                         try (var _ =

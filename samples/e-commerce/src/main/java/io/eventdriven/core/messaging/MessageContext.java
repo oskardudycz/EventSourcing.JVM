@@ -28,6 +28,7 @@ public class MessageContext {
     private final Tracer tracer;
     private final ObservationRegistry observations;
     private final MeterRegistry meters;
+    private final ThreadLocal<Boolean> withoutTraceContext = ThreadLocal.withInitial(() -> false);
 
     public MessageContext(Tracer tracer, ObservationRegistry observations, MeterRegistry meters) {
         this.tracer = tracer;
@@ -101,6 +102,31 @@ public class MessageContext {
 
     public Scope forCustomer(String customerId) {
         return customerScope(customerId);
+    }
+
+    public Optional<String> customerId() {
+        return baggage(CUSTOMER_ID);
+    }
+
+    public Scope withoutTraceContext() {
+        var before = withoutTraceContext.get();
+        withoutTraceContext.set(true);
+
+        return () -> withoutTraceContext.set(before);
+    }
+
+    public boolean sendsTraceContext() {
+        return !withoutTraceContext.get();
+    }
+
+    public Scope outsideOfTheTrace() {
+        var scope = tracer.withSpan(null);
+
+        return scope::close;
+    }
+
+    public Runnable inCurrentContext(Runnable task) {
+        return tracer.currentTraceContext().wrap(task);
     }
 
     public Scope handling(String stepName, MessageMetadata metadata) {

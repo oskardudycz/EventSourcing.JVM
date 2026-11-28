@@ -6,12 +6,14 @@ import static io.eventdriven.ecommerce.payments.sandbox.SandboxPaymentGateway.Fa
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.ecommerce.payments.Payment;
 import io.eventdriven.ecommerce.payments.PaymentCommand.ConfirmPaymentAuthorization;
 import io.eventdriven.ecommerce.payments.PaymentCommand.ConfirmPaymentCapture;
 import io.eventdriven.ecommerce.payments.PaymentGateway;
 import io.eventdriven.testing.messaging.DirectMessageBus;
 import io.eventdriven.testing.messaging.MessageCatcher;
+import io.eventdriven.testing.tracing.TestTracing;
 import java.net.URI;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -25,7 +27,11 @@ public class SandboxPaymentGatewayTests {
     private final OffsetDateTime now = OffsetDateTime.parse("2026-11-28T10:00:00Z");
     private final DirectMessageBus messageBus = new DirectMessageBus();
     private final MessageCatcher published = new MessageCatcher();
-    private final SandboxPaymentGateway sandbox = new SandboxPaymentGateway(messageBus, () -> now, authorizationHold);
+    private final MessageContext context = new TestTracing().messageContext();
+    private final SandboxPaymentGateway sandbox =
+            new SandboxPaymentGateway(messageBus, context, () -> now, authorizationHold);
+    private final String customer = UUID.randomUUID().toString();
+    private final String otherCustomer = UUID.randomUUID().toString();
     private final Payment.Id paymentId = Payment.Id.of(UUID.randomUUID());
     private final Payment.Id otherPaymentId = Payment.Id.of(UUID.randomUUID());
 
@@ -44,6 +50,29 @@ public class SandboxPaymentGatewayTests {
         published.shouldReceiveMessages(
                 new ConfirmPaymentCapture(paymentId), new ConfirmPaymentCapture(otherPaymentId));
         assertThat(sandbox.faultsOf(paymentId)).isEmpty();
+    }
+
+    @Test
+    public void refusingTheFirstCaptureOfACustomerRefusesOnlyTheFirstCaptureMadeForThatCustomer() {
+        sandbox.switchOnForCustomer(customer, RefuseTheFirstCapture);
+
+        assertThatThrownBy(() -> captureFor(customer, paymentId)).isInstanceOf(IllegalStateException.class);
+        captureFor(otherCustomer, otherPaymentId);
+        captureFor(customer, paymentId);
+
+        published.shouldReceiveMessages(
+                new ConfirmPaymentCapture(otherPaymentId), new ConfirmPaymentCapture(paymentId));
+        assertThat(sandbox.isOnForCustomer(customer, RefuseTheFirstCapture)).isFalse();
+    }
+
+    @Test
+    public void aCustomersFaultSwitchedOffStopsFailingTheirCalls() {
+        sandbox.switchOnForCustomer(customer, Unreachable);
+        sandbox.switchOffForCustomer(customer, Unreachable);
+
+        captureFor(customer, paymentId);
+
+        published.shouldReceiveMessages(new ConfirmPaymentCapture(paymentId));
     }
 
     @Test
@@ -121,5 +150,11 @@ public class SandboxPaymentGatewayTests {
     private SandboxPaymentGateway.Session sessionOf(PaymentGateway.CheckoutSession session) {
         var path = session.url().getPath();
         return sandbox.session(path.substring(path.lastIndexOf('/') + 1)).orElseThrow();
+    }
+
+    private void captureFor(String customerId, Payment.Id payment) {
+        try (var _ = context.forCustomer(customerId)) {
+            sandbox.capture(payment, 10);
+        }
     }
 }

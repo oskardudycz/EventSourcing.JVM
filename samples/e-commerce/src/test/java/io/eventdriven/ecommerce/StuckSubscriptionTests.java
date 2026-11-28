@@ -3,14 +3,12 @@ package io.eventdriven.ecommerce;
 import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.addProductItem;
 import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.checkOut;
 
-import io.eventdriven.ecommerce.orders.Order;
+import io.eventdriven.core.eventstore.faults.SubscriptionFaults;
+import io.eventdriven.core.eventstore.faults.SubscriptionFaults.EventMatch;
+import io.eventdriven.core.eventstore.faults.SubscriptionFaults.FailEveryWrite;
 import io.eventdriven.ecommerce.orders.OrderEvent.OrderPlaced;
-import io.eventdriven.ecommerce.orders.OrderFacade;
-import io.eventdriven.ecommerce.shoppingcarts.ShoppingCart;
 import io.eventdriven.testing.TestDatabases;
 import io.eventdriven.testing.api.ApiE2ESpecification;
-import io.eventdriven.testing.eventstore.FailingSubscriptions;
-import io.eventdriven.testing.eventstore.FailingSubscriptionsConfiguration;
 import io.eventdriven.testing.grafana.GrafanaApi;
 import io.eventdriven.testing.tracing.InMemorySpansConfiguration;
 import java.time.Duration;
@@ -38,7 +36,7 @@ import org.springframework.test.context.DynamicPropertySource;
 @AutoConfigureTracing
 @AutoConfigureMetrics
 @ActiveProfiles("in-memory")
-@Import({OutsideWorld.class, InMemorySpansConfiguration.class, FailingSubscriptionsConfiguration.class})
+@Import({OutsideWorld.class, InMemorySpansConfiguration.class})
 public class StuckSubscriptionTests extends ApiE2ESpecification {
     private static final TestDatabases.Grafana grafana = TestDatabases.grafana();
     private static final GrafanaApi grafanaApi = new GrafanaApi(grafana);
@@ -57,19 +55,14 @@ public class StuckSubscriptionTests extends ApiE2ESpecification {
     }
 
     @Autowired
-    private FailingSubscriptions failingSubscriptions;
+    private SubscriptionFaults subscriptionFaults;
 
     private final UUID customerId = UUID.randomUUID();
-    private final Order.Id orderId =
-            Order.Id.derivedFrom(ShoppingCart.Id.of(customerId, 1).value());
     private final Map<String, String> orderStatuses = Map.of("eventdriven_subscription_name", "order-statuses");
 
     @Test
     public void aStuckSubscriptionFiresViewsFallingBehindNamingIt() {
-        given(
-                        failingSubscriptions.failEveryTimeAfterHandling(
-                                "order-statuses", OrderFacade.mapToStreamId(orderId), OrderPlaced.class),
-                        addProductItem(customerId, UUID.randomUUID(), 2))
+        given(theOrderStatusesFailToWriteThePlacedOrder(true), addProductItem(customerId, UUID.randomUUID(), 2))
                 .when(withoutCatchingUp(checkOut(customerId, weakETag(0))))
                 .then(
                         grafanaApi.expectAlertFiring(
@@ -82,12 +75,22 @@ public class StuckSubscriptionTests extends ApiE2ESpecification {
                         grafanaApi.expectEachQueryShowing("eventdriven-internals", "Subscription lag"),
                         grafanaApi.expectEachQueryShowing("purchases", "Subscription lag"));
 
-        given().when(failingSubscriptions.stopFailing())
+        given().when(theOrderStatusesFailToWriteThePlacedOrder(false))
                 .then(grafanaApi.expectAlertResolved(
                         "Views falling behind",
                         orderStatuses,
                         export.multipliedBy(2)
                                 .plus(evaluationInterval.multipliedBy(2))
                                 .plus(margin)));
+    }
+
+    private TestStep theOrderStatusesFailToWriteThePlacedOrder(boolean failing) {
+        var failingWrite =
+                new FailEveryWrite(EventMatch.of("order-statuses", OrderPlaced.class, customerId.toString()));
+
+        return (TestAction) () -> {
+            if (failing) subscriptionFaults.switchOn(failingWrite);
+            else subscriptionFaults.switchOff(failingWrite);
+        };
     }
 }

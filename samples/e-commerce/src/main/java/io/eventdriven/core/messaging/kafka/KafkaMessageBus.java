@@ -46,7 +46,9 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerInterceptor;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.InterruptException;
@@ -86,6 +88,7 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
     public static final String TYPE_ID = DefaultJacksonJavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME;
 
     public static final String DEAD_LETTERED = "messaging.dead_lettered";
+    private static final List<String> TRACE_CONTEXT_HEADERS = List.of("traceparent", "tracestate");
 
     private static final int PARTITIONS = 3;
     private static final int REPLICAS = 1;
@@ -156,6 +159,7 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
         this.template = new KafkaTemplate<>(producerFactory);
         this.template.setObservationEnabled(true);
         this.template.setObservationRegistry(observations);
+        this.template.setProducerInterceptor(new TraceContextRemoval(context));
         this.routingTemplate = routingTemplate;
         this.router = new MessageRouter(List.copyOf(routes));
 
@@ -234,6 +238,24 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
     }
 
     private record Prepared(ProducerRecord<String, byte[]> record, MessageValues values) {}
+
+    private record TraceContextRemoval(MessageContext context) implements ProducerInterceptor<String, byte[]> {
+        @Override
+        public ProducerRecord<String, byte[]> onSend(ProducerRecord<String, byte[]> record) {
+            if (!context.sendsTraceContext()) TRACE_CONTEXT_HEADERS.forEach(record.headers()::remove);
+
+            return record;
+        }
+
+        @Override
+        public void onAcknowledgement(RecordMetadata metadata, Exception exception) {}
+
+        @Override
+        public void close() {}
+
+        @Override
+        public void configure(Map<String, ?> configs) {}
+    }
 
     @Override
     public MessageBus subscribe(String queue, MessageProcessor... processors) {

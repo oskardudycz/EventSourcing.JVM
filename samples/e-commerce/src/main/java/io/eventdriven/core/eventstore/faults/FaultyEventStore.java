@@ -1,4 +1,4 @@
-package io.eventdriven.testing.eventstore;
+package io.eventdriven.core.eventstore.faults;
 
 import io.eventdriven.core.eventstore.EventStore;
 import io.eventdriven.core.eventstore.ExpectedStreamVersion;
@@ -10,17 +10,19 @@ import java.time.Duration;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Runs each subscription's handler through {@link FailingSubscriptions}, which makes it fail when a test asks. */
-public class FailingSubscriptionsEventStore implements EventStore, AutoCloseable {
+public class FaultyEventStore implements EventStore, AutoCloseable {
     private final EventStore store;
-    private final FailingSubscriptions failingSubscriptions;
+    private final SubscriptionFaults faults;
     private final MessageContext context;
 
-    public FailingSubscriptionsEventStore(
-            EventStore store, FailingSubscriptions failingSubscriptions, MessageContext context) {
+    public FaultyEventStore(EventStore store, SubscriptionFaults faults, MessageContext context) {
         this.store = store;
-        this.failingSubscriptions = failingSubscriptions;
+        this.faults = faults;
         this.context = context;
+    }
+
+    public EventStore decorated() {
+        return store;
     }
 
     @Override
@@ -40,7 +42,7 @@ public class FailingSubscriptionsEventStore implements EventStore, AutoCloseable
 
     @Override
     public Subscription subscribe(String name, List<Class<?>> types, Consumer<MessageEnvelope<Object>> handler) {
-        return store.subscribe(name, types, failingSubscriptions.around(name, types, handler));
+        return store.subscribe(name, types, faults.around(name, types, handler));
     }
 
     @Override

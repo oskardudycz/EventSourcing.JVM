@@ -48,6 +48,18 @@ public class ShopVisitor {
                 .body("productId=%s&quantity=1".formatted(productId));
     }
 
+    public TestRequest opensTheDeveloperTools() {
+        return request -> request.get().uri("/developer-tools").cookie(loginCookieName, loginCookie);
+    }
+
+    public TestRequest switchesTheSlowView(boolean on) {
+        return request -> request.post()
+                .uri("/developer-tools/slow-view")
+                .cookie(loginCookieName, loginCookie)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body("on=" + on);
+    }
+
     public TestRequest comesBack() {
         return request -> request.get().uri("/shop").cookie(loginCookieName, loginCookie);
     }

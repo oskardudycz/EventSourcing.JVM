@@ -44,11 +44,18 @@ public class WorkshopGradleTests {
     }
 
     @Test
-    public void theWorkshopRunsFromTheLocalCodeOnKafka() throws Exception {
-        var gradle = gradlew("workshop", "-Pscenario=tools");
+    public void theWorkshopRunsFromTheLocalCodeOnKafkaWithTheScenarioAndTheShopper() throws Exception {
+        var gradle = gradlew("workshop", "-Pscenario=delivery-guarantees");
         try {
             workshop.awaitAnswering(ports.shopUrl() + "/shop/login");
             workshop.awaitAnswering(ports.kafbatUIUrl());
+
+            assertThat(workshop.developerToolsPage())
+                    .contains("delivery-guarantees", "The warehouse&#39;s stock check fails for Eva", "Switch off");
+            await().atMost(Duration.ofMinutes(1))
+                    .untilAsserted(() -> assertThat(Files.readString(Path.of("build", "workshop", "shopper.log")))
+                            .contains(
+                                    "The shopper starts shopping with the customers of scenario delivery-guarantees"));
 
             workshop.buysShoesAndWaitsForTheOrder();
 
