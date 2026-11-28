@@ -1,7 +1,8 @@
 package io.eventdriven.ecommerce;
 
 import static io.eventdriven.ecommerce.orders.OrderRequests.payNow;
-import static io.eventdriven.ecommerce.shipments.Warehouse.sendsThePackage;
+import static io.eventdriven.ecommerce.payments.PaymentRequests.providerRefusesTheFirstCaptureOf;
+import static io.eventdriven.ecommerce.shipments.ShipmentRequests.warehouseSendsThePackage;
 import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.addProductItem;
 import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.checkOut;
 import static io.eventdriven.testing.grafana.GrafanaApi.flushed;
@@ -11,7 +12,6 @@ import static org.springframework.http.HttpStatus.ACCEPTED;
 import io.eventdriven.ecommerce.orders.Order;
 import io.eventdriven.ecommerce.payments.Payment;
 import io.eventdriven.ecommerce.payments.PaymentCommand.ConfirmPaymentAuthorization;
-import io.eventdriven.ecommerce.payments.PaymentProvider;
 import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.ecommerce.shoppingcarts.ShoppingCart;
 import io.eventdriven.testing.TestDatabases;
@@ -65,9 +65,6 @@ public class OtlpExportTests extends ApiE2ESpecification {
 
     @Autowired
     private Time time;
-
-    @Autowired
-    private PaymentProvider paymentProvider;
 
     private final UUID customerId = UUID.randomUUID();
     private final Order.Id orderId =
@@ -145,8 +142,8 @@ public class OtlpExportTests extends ApiE2ESpecification {
                         payNow(customerId, orderId, paymentId),
                         publish(new ConfirmPaymentAuthorization(
                                 paymentId, time.now().plusDays(7))),
-                        paymentProvider.refusesTheFirstCaptureOf(paymentId))
-                .when(sendsThePackage(Shipment.Id.derivedFrom(orderId.value())))
+                        providerRefusesTheFirstCaptureOf(paymentId))
+                .when(warehouseSendsThePackage(Shipment.Id.derivedFrom(orderId.value())))
                 .then(
                         expectMetric(
                                 "eventdriven.event.appending.count",

@@ -10,6 +10,12 @@ public final class Metadata {
         var id = UUID.randomUUID().toString();
 
         return new MessageMetadata(
-                id, id, id, null, null, new MessageSource.InStream(streamId, position, position, 0, Instant.EPOCH));
+                id,
+                id,
+                id,
+                null,
+                null,
+                null,
+                new MessageSource.InStream(streamId, position, position, 0, Instant.EPOCH));
     }
 }

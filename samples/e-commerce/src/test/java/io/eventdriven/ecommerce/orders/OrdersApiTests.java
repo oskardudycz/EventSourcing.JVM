@@ -1,7 +1,10 @@
 package io.eventdriven.ecommerce.orders;
 
 import static io.eventdriven.ecommerce.orders.OrderRequests.*;
-import static io.eventdriven.ecommerce.shipments.Warehouse.sendsThePackage;
+import static io.eventdriven.ecommerce.payments.PaymentRequests.checkoutPageOf;
+import static io.eventdriven.ecommerce.payments.PaymentRequests.providerIsUnreachableFor;
+import static io.eventdriven.ecommerce.shipments.ShipmentRequests.warehouseIsOutOf;
+import static io.eventdriven.ecommerce.shipments.ShipmentRequests.warehouseSendsThePackage;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpStatus.*;
 
@@ -10,11 +13,11 @@ import io.eventdriven.ecommerce.Time;
 import io.eventdriven.ecommerce.payments.Payment;
 import io.eventdriven.ecommerce.payments.PaymentCommand.AuthorizePayment;
 import io.eventdriven.ecommerce.payments.PaymentCommand.ConfirmPaymentAuthorization;
-import io.eventdriven.ecommerce.payments.PaymentProvider;
 import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent.PaymentFailed;
+import io.eventdriven.ecommerce.payments.sandbox.SandboxPaymentGateway;
 import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.ecommerce.shipments.ShipmentCommand.ReleaseStock;
-import io.eventdriven.ecommerce.shipments.Warehouse;
+import io.eventdriven.ecommerce.shipments.ShipmentRequests;
 import io.eventdriven.ecommerce.shoppingcarts.ShoppingCart;
 import io.eventdriven.ecommerce.shoppingcarts.external.ShoppingCartExternalEvent.ShoppingCartCheckedOut;
 import io.eventdriven.ecommerce.shoppingcarts.productitems.PricedProductItem;
@@ -49,10 +52,7 @@ public class OrdersApiTests extends ApiE2ESpecification {
     private Time time;
 
     @Autowired
-    private PaymentProvider paymentProvider;
-
-    @Autowired
-    private Warehouse warehouse;
+    private SandboxPaymentGateway paymentGateway;
 
     @LocalServerPort
     private int port;
@@ -81,7 +81,7 @@ public class OrdersApiTests extends ApiE2ESpecification {
         paidOrder = scenario(
                 orderWithOpenCheckout,
                 publish(new ConfirmPaymentAuthorization(paymentId, time.now().plus(authorizationValidity))));
-        completedOrder = scenario(paidOrder, sendsThePackage(shipmentId));
+        completedOrder = scenario(paidOrder, warehouseSendsThePackage(shipmentId));
     }
 
     @Nested
@@ -159,13 +159,8 @@ public class OrdersApiTests extends ApiE2ESpecification {
             given(placedOrder)
                     .when(payNow(customerId, orderId, paymentId))
                     .then(
-                            expectResponse(
-                                    SEE_OTHER,
-                                    headers(Map.of(
-                                            HttpHeaders.LOCATION,
-                                            PaymentProvider.checkoutPageOf(paymentId)
-                                                    .toString()))),
-                            outcome -> assertThat(paymentProvider.callsFor(paymentId))
+                            expectResponse(SEE_OTHER, headers(Map.of(HttpHeaders.LOCATION, checkoutPageOf(paymentId)))),
+                            outcome -> assertThat(paymentGateway.callsFor(paymentId))
                                     .containsExactly("checkout-session:%s:%s:%s:%s"
                                             .formatted(
                                                     totalPrice,
@@ -180,7 +175,7 @@ public class OrdersApiTests extends ApiE2ESpecification {
                     .when(payNow(customerId, orderId, paymentId))
                     .then(
                             expectResponse(SEE_OTHER),
-                            outcome -> assertThat(paymentProvider.callsFor(paymentId))
+                            outcome -> assertThat(paymentGateway.callsFor(paymentId))
                                     .hasSize(1));
         }
 
@@ -190,7 +185,7 @@ public class OrdersApiTests extends ApiE2ESpecification {
                     .when(payNow(customerId, orderId, paymentId))
                     .then(
                             expectResponse(SEE_OTHER),
-                            outcome -> assertThat(paymentProvider.callsFor(paymentId))
+                            outcome -> assertThat(paymentGateway.callsFor(paymentId))
                                     .hasSize(2));
         }
 
@@ -203,7 +198,7 @@ public class OrdersApiTests extends ApiE2ESpecification {
 
         @Test
         public void payNow_fails_withBadGatewayAndRecordsNothing_whenTheProviderIsUnreachable() {
-            given(placedOrder, paymentProvider.isUnreachableFor(paymentId))
+            given(placedOrder, providerIsUnreachableFor(paymentId))
                     .when(payNow(customerId, orderId, paymentId))
                     .then(expectError(BAD_GATEWAY), expectNothingPublished());
         }
@@ -256,7 +251,7 @@ public class OrdersApiTests extends ApiE2ESpecification {
     public class GettingOrderStatus {
         @Test
         public void getOrderStatus_succeeds_withOutOfStockAndOnlyCancel_whenAProductIsOutOfStock() {
-            given(warehouse.isOutOf(shoes.productId()), publish(checkedOut(customerId, cartId)))
+            given(warehouseIsOutOf(shoes.productId()), publish(checkedOut(customerId, cartId)))
                     .when(getOrderStatus(customerId, orderId))
                     .then(expectResponse(
                             OK, body(Map.of("progress", "OutOfStock", "actions", List.of("CancelOrder")))));
@@ -279,10 +274,7 @@ public class OrdersApiTests extends ApiE2ESpecification {
 
         @Test
         public void getOrderStatus_succeeds_withPayNowStill_afterTheProviderFailedToOpenTheSession() {
-            given(
-                            placedOrder,
-                            paymentProvider.isUnreachableFor(paymentId),
-                            attempt(payNow(customerId, orderId, paymentId)))
+            given(placedOrder, providerIsUnreachableFor(paymentId), attempt(payNow(customerId, orderId, paymentId)))
                     .when(getOrderStatus(customerId, orderId))
                     .then(expectResponse(OK, body(Map.of("actions", List.of("PayNow", "CancelOrder")))));
         }
@@ -312,9 +304,9 @@ public class OrdersApiTests extends ApiE2ESpecification {
                                     "progress",
                                     "Completed",
                                     "carrier",
-                                    Warehouse.carrier,
+                                    ShipmentRequests.carrier,
                                     "trackingNumber",
-                                    Warehouse.trackingNumber,
+                                    ShipmentRequests.trackingNumber,
                                     "actions",
                                     List.of()))));
         }
@@ -459,7 +451,7 @@ public class OrdersApiTests extends ApiE2ESpecification {
 
         @Test
         public void theOrderPageOfAnOrderOutOfStockSaysSoAndOffersOnlyToCancel() {
-            given(warehouse.isOutOf(shoes.productId()), publish(checkedOut(customerId, cartId)))
+            given(warehouseIsOutOf(shoes.productId()), publish(checkedOut(customerId, cartId)))
                     .when(orderPage(customerId, orderId))
                     .then(expectResponse(
                             OK,
@@ -471,7 +463,7 @@ public class OrdersApiTests extends ApiE2ESpecification {
         public void theOrderPageOfACompletedOrderShowsItsCarrier() {
             given(completedOrder)
                     .when(orderPage(customerId, orderId))
-                    .then(expectResponse(OK, htmlContaining("Completed", "UPS")));
+                    .then(expectResponse(OK, htmlContaining("Completed", ShipmentRequests.carrier)));
         }
 
         @Test

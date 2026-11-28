@@ -40,7 +40,7 @@ public class WarehouseKeeper {
     }
 
     private Locator packageOf(Page tab, Customer customer) {
-        var row = tab.locator("tr:has(td[title='%s'])".formatted(customer.orderTail));
+        var row = tab.locator("tr:has(td[title='%s'])".formatted(customer.orderTail()));
         var giveUpAt = System.nanoTime() + Duration.ofSeconds(30).toNanos();
 
         tab.navigate(shop.url("/sandbox/warehouse"));

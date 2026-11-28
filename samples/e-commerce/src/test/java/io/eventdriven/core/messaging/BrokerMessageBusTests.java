@@ -192,6 +192,36 @@ public abstract class BrokerMessageBusTests extends MessageBusTests {
     }
 
     @Test
+    public void aHandlerGetsTheCustomerIdThatTheMessageWasPublishedFor() {
+        var received = new CopyOnWriteArrayList<MessageEnvelope<Object>>();
+        messageBus.subscribe(orders, List.of(OrderPlaced.class), received::add);
+
+        try (var _ = messageContext.forCustomer("customer-1")) {
+            messageBus.publish(List.of(new OrderPlaced("order-1")));
+        }
+
+        messageBus.whenCaughtUp();
+        assertThat(received)
+                .singleElement()
+                .satisfies(
+                        envelope -> assertThat(envelope.metadata().customerId()).isEqualTo("customer-1"));
+    }
+
+    @Test
+    public void aMessagePublishedWithNoCustomerReachesTheHandlerWithNoCustomerId() {
+        var received = new CopyOnWriteArrayList<MessageEnvelope<Object>>();
+        messageBus.subscribe(orders, List.of(OrderPlaced.class), received::add);
+
+        messageBus.publish(List.of(new OrderPlaced("order-1")));
+
+        messageBus.whenCaughtUp();
+        assertThat(received)
+                .singleElement()
+                .satisfies(
+                        envelope -> assertThat(envelope.metadata().customerId()).isNull());
+    }
+
+    @Test
     public void handlerRunsInTheTraceOfThePublishedMessageWithAllItsValues() {
         var published = collectFirstPublishedTo(orders);
         var seen = new CopyOnWriteArrayList<String>();

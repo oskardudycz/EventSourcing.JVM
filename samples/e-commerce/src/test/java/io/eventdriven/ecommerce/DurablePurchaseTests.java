@@ -1,6 +1,7 @@
 package io.eventdriven.ecommerce;
 
-import static io.eventdriven.ecommerce.shipments.Warehouse.sendsThePackage;
+import static io.eventdriven.ecommerce.payments.PaymentRequests.providerRefusesEverythingAfterAuthorizing;
+import static io.eventdriven.ecommerce.shipments.ShipmentRequests.warehouseSendsThePackage;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.eventdriven.core.subscriptions.SubscriptionCheckpoints;
@@ -24,7 +25,7 @@ public abstract class DurablePurchaseTests extends PurchaseTests {
         var orderStream = OrderFacade.mapToStreamId(orderId);
 
         given(paidOrder, failingSubscriptions.failOnceAfterHandling(orderStream, OrderPaymentCaptured.class))
-                .when(sendsThePackage(shipmentId))
+                .when(warehouseSendsThePackage(shipmentId))
                 .then(
                         expectAppended("OrderPaymentCaptured", 1),
                         expectMetric("ecommerce.order.revenue", Map.of(), 1),
@@ -38,8 +39,8 @@ public abstract class DurablePurchaseTests extends PurchaseTests {
 
     @Test
     public void thereIsNoOrderMetricsSubscription() {
-        given(paidOrder, paymentProvider.refusesEverythingAfterAuthorizing(paymentId))
-                .when(sendsThePackage(shipmentId))
+        given(paidOrder, providerRefusesEverythingAfterAuthorizing(paymentId))
+                .when(warehouseSendsThePackage(shipmentId))
                 .then(
                         outcome -> assertThat(checkpoints.lastProcessed("order-metrics"))
                                 .isEmpty(),

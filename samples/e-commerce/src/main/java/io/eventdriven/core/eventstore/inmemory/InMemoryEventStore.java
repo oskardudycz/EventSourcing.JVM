@@ -220,6 +220,7 @@ public class InMemoryEventStore implements EventStore {
                         values.messageId(),
                         values.correlationId(),
                         values.causationId(),
+                        values.customerId(),
                         values.traceId(),
                         values.spanId(),
                         new MessageSource.InStream(

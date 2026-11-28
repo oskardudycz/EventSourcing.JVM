@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 public class MessageContext {
     public static final String CORRELATION_ID = "correlationId";
     public static final String CAUSATION_ID = "causationId";
+    public static final String CUSTOMER_ID = "customerId";
     public static final String HANDLED_MESSAGE_ID = "handledMessageId";
     private static final String MESSAGE_ID_ATTRIBUTE = "messaging.message.id";
     private static final String CORRELATION_ID_ATTRIBUTE = "messaging.message.correlation_id";
@@ -65,6 +66,7 @@ public class MessageContext {
                 newId(),
                 correlationId,
                 causationId,
+                baggage(CUSTOMER_ID).orElse(null),
                 span != null ? nonBlank(span.context().traceId()) : null,
                 span != null ? nonBlank(span.context().spanId()) : null);
     }
@@ -88,7 +90,17 @@ public class MessageContext {
     }
 
     public Scope publishing(MessageValues values) {
-        return baggageScope(values.correlationId(), values.causationId());
+        var scope = baggageScope(values.correlationId(), values.causationId());
+        var customer = customerScope(values.customerId());
+
+        return () -> {
+            customer.close();
+            scope.close();
+        };
+    }
+
+    public Scope forCustomer(String customerId) {
+        return customerScope(customerId);
     }
 
     public Scope handling(String stepName, MessageMetadata metadata) {
@@ -97,7 +109,7 @@ public class MessageContext {
                 .tag(CORRELATION_ID_ATTRIBUTE, metadata.correlationId())
                 .tag(CAUSATION_ID_ATTRIBUTE, metadata.causationId());
 
-        return stepScope(step, metadata.messageId(), metadata.correlationId());
+        return stepScope(step, metadata.customerId(), () -> handling(metadata.messageId(), metadata.correlationId()));
     }
 
     public Scope continuing(String stepName, MessageMetadata lastEvent) {
@@ -105,10 +117,12 @@ public class MessageContext {
         var step = startStep(stepName, lastEvent).tag(CORRELATION_ID_ATTRIBUTE, lastEvent.correlationId());
         handledMessageId.ifPresent(messageId -> step.tag(MESSAGE_ID_ATTRIBUTE, messageId));
 
-        return handledMessageId
-                .map(messageId -> stepScope(step, messageId, lastEvent.correlationId()))
-                .orElseGet(() ->
-                        stepScope(step, () -> baggageScope(lastEvent.correlationId(), lastEvent.correlationId())));
+        return stepScope(
+                step,
+                lastEvent.customerId(),
+                () -> handledMessageId
+                        .map(messageId -> handling(messageId, lastEvent.correlationId()))
+                        .orElseGet(() -> baggageScope(lastEvent.correlationId(), lastEvent.correlationId())));
     }
 
     public MessageMetadata received(String messageId, MessageSource source) {
@@ -119,24 +133,30 @@ public class MessageContext {
                 messageId,
                 correlationId,
                 baggage(CAUSATION_ID).orElse(correlationId),
+                baggage(CUSTOMER_ID).orElse(null),
                 span != null ? nonBlank(span.context().traceId()) : null,
                 span != null ? nonBlank(span.context().spanId()) : null,
                 source);
     }
 
-    private Scope stepScope(Span step, String messageId, String correlationId) {
-        return stepScope(step, () -> handling(messageId, correlationId));
-    }
-
-    private Scope stepScope(Span step, Supplier<Scope> messageScopeFactory) {
+    private Scope stepScope(Span step, @Nullable String customerId, Supplier<Scope> messageScopeFactory) {
         var stepScope = tracer.withSpan(step);
+        var customerScope = customerScope(customerId);
         var messageScope = messageScopeFactory.get();
 
         return () -> {
             messageScope.close();
+            customerScope.close();
             stepScope.close();
             step.end();
         };
+    }
+
+    private Scope customerScope(@Nullable String customerId) {
+        if (customerId == null) return () -> {};
+
+        var customer = tracer.createBaggageInScope(CUSTOMER_ID, customerId);
+        return customer::close;
     }
 
     private Scope baggageScope(String correlationId, String causationId) {

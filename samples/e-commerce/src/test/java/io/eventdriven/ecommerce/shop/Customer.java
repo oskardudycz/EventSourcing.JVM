@@ -1,21 +1,21 @@
 package io.eventdriven.ecommerce.shop;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
 import io.eventdriven.testing.api.ApiE2ESpecification.TestStep;
 import io.eventdriven.testing.browser.BrowserE2ESpecification;
-import java.util.Locale;
+import java.net.URI;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /** What a customer does in the shop, as steps of a {@link BrowserE2ESpecification}. */
 public class Customer {
     private final BrowserE2ESpecification shop;
     public final String name;
-    public final UUID customerId;
-    public final String orderTail;
+    private @Nullable UUID customerId;
 
     public Customer(BrowserE2ESpecification shop) {
         this(shop, "Marty McFly " + UUID.randomUUID());
@@ -24,13 +24,22 @@ public class Customer {
     public Customer(BrowserE2ESpecification shop, String name) {
         this.shop = shop;
         this.name = name;
-        this.customerId =
-                UUID.nameUUIDFromBytes(name.strip().toLowerCase(Locale.ROOT).getBytes(UTF_8));
-        this.orderTail = "%s-1".formatted(customerId);
+    }
+
+    public UUID customerId() {
+        assertThat(customerId)
+                .as("The customer id, which the shop gives at login")
+                .isNotNull();
+
+        return customerId;
+    }
+
+    public String orderTail() {
+        return "%s-1".formatted(customerId());
     }
 
     public String order() {
-        return "/shop/customers/%s/orders/%s".formatted(customerId, orderTail);
+        return "/shop/customers/%s/orders/%s".formatted(customerId(), orderTail());
     }
 
     public TestStep logsIn() {
@@ -45,7 +54,7 @@ public class Customer {
     }
 
     public TestStep pressesLogIn() {
-        return shop.inBrowser(Customer::pressesLogIn);
+        return shop.inBrowser(this::pressesLogIn);
     }
 
     private void typesTheirName(Page page) {
@@ -53,14 +62,15 @@ public class Customer {
         page.getByLabel("Your name").fill(name);
     }
 
-    private static void pressesLogIn(Page page) {
+    private void pressesLogIn(Page page) {
         button(page, "Log in").click();
         page.waitForURL(Pattern.compile(".*/products$"));
+        customerId = UUID.fromString(URI.create(page.url()).getPath().split("/")[3]);
     }
 
     public TestStep addsToCart(int product) {
         return shop.inBrowser(page -> {
-            page.navigate(shop.url("/shop/customers/%s/products".formatted(customerId)));
+            page.navigate(shop.url("/shop/customers/%s/products".formatted(customerId())));
             page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Add to cart"))
                     .nth(product)
                     .click();

@@ -1,5 +1,6 @@
 package io.eventdriven.ecommerce.payments;
 
+import static io.eventdriven.ecommerce.payments.PaymentRequests.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
@@ -18,6 +19,7 @@ import io.eventdriven.ecommerce.payments.PaymentEvent.PaymentCaptureRequested;
 import io.eventdriven.ecommerce.payments.PaymentEvent.PaymentTimedOut;
 import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent;
 import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent.PaymentFailed;
+import io.eventdriven.ecommerce.payments.sandbox.SandboxPaymentGateway;
 import io.eventdriven.testing.api.ApiE2ESpecification;
 import io.eventdriven.testing.eventstore.RecordedEventsConfiguration;
 import java.time.Duration;
@@ -48,7 +50,7 @@ public class PaymentsApiTests extends ApiE2ESpecification {
     private Time time;
 
     @Autowired
-    private PaymentProvider paymentProvider;
+    private SandboxPaymentGateway paymentGateway;
 
     private final String referenceId = Urns.of("ecommerce", "order", UUID.randomUUID());
     private final Payment.Id paymentId = Payment.Id.derivedFrom(referenceId);
@@ -77,7 +79,7 @@ public class PaymentsApiTests extends ApiE2ESpecification {
                             expectAppended(new PaymentAuthorizationRequested(
                                     paymentId, referenceId, amount, requestedAt, requestedAt.plus(paymentValidity))),
                             expectNothingPublished(),
-                            outcome -> assertThat(paymentProvider.callsFor(paymentId))
+                            outcome -> assertThat(paymentGateway.callsFor(paymentId))
                                     .isEmpty());
         }
 
@@ -118,13 +120,13 @@ public class PaymentsApiTests extends ApiE2ESpecification {
                                     new PaymentEvent.PaymentCaptured(paymentId, amount, requestedAt)),
                             expectPublished(
                                     new PaymentExternalEvent.PaymentCaptured(referenceId, paymentId, requestedAt)),
-                            outcome -> assertThat(paymentProvider.callsFor(paymentId))
+                            outcome -> assertThat(paymentGateway.callsFor(paymentId))
                                     .contains("capture:" + amount));
         }
 
         @Test
         public void capturePayment_failsThePayment_whenTheProviderRefusesTheCapture() {
-            given(scenario(authorizedPayment, paymentProvider.refusesTheFirstCaptureOf(paymentId)))
+            given(scenario(authorizedPayment, providerRefusesTheFirstCaptureOf(paymentId)))
                     .when(send(new CapturePayment(paymentId)))
                     .then(
                             expectAppended(
@@ -144,13 +146,13 @@ public class PaymentsApiTests extends ApiE2ESpecification {
                     .then(
                             expectAppended(new PaymentCanceled(paymentId, requestedAt)),
                             expectNothingPublished(),
-                            outcome -> assertThat(paymentProvider.callsFor(paymentId))
+                            outcome -> assertThat(paymentGateway.callsFor(paymentId))
                                     .contains("cancel"));
         }
 
         @Test
         public void cancelPayment_keepsTheCancellation_whenTheProviderRefusesToCancel() {
-            given(scenario(authorizedPayment, paymentProvider.refusesEverythingAfterAuthorizing(paymentId)))
+            given(scenario(authorizedPayment, providerRefusesEverythingAfterAuthorizing(paymentId)))
                     .when(send(new CancelPayment(paymentId)))
                     .then(expectAppended(new PaymentCanceled(paymentId, requestedAt)), expectNothingPublished());
         }
@@ -174,7 +176,7 @@ public class PaymentsApiTests extends ApiE2ESpecification {
                     .then(
                             expectAppended(new PaymentTimedOut(paymentId, timedOutAt)),
                             expectPublished(new PaymentFailed(referenceId, paymentId, timedOutAt)),
-                            outcome -> assertThat(paymentProvider.callsFor(paymentId))
+                            outcome -> assertThat(paymentGateway.callsFor(paymentId))
                                     .contains("expire-checkout-session"));
         }
 
@@ -182,7 +184,7 @@ public class PaymentsApiTests extends ApiE2ESpecification {
         public void aPaymentTimesOut_evenWhenTheProviderRefusesToExpireTheCheckoutSession() {
             var timedOutAt = requestedAt.plus(paymentValidity);
 
-            given(scenario(requestedPayment, paymentProvider.isUnreachableFor(paymentId)))
+            given(scenario(requestedPayment, providerIsUnreachableFor(paymentId)))
                     .when(time.passes(paymentValidity))
                     .then(
                             expectAppended(new PaymentTimedOut(paymentId, timedOutAt)),
@@ -262,8 +264,7 @@ public class PaymentsApiTests extends ApiE2ESpecification {
     public class SandboxCheckoutPage {
         @Test
         public void aCheckoutSessionThatDoesNotExistIsNotFound() {
-            given().when(PaymentRequests.sandboxCheckoutPage(UUID.randomUUID().toString()))
-                    .then(expectResponse(NOT_FOUND));
+            given().when(sandboxCheckoutPage(UUID.randomUUID().toString())).then(expectResponse(NOT_FOUND));
         }
     }
 

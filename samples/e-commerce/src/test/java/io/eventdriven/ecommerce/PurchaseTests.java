@@ -1,8 +1,10 @@
 package io.eventdriven.ecommerce;
 
 import static io.eventdriven.ecommerce.orders.OrderRequests.*;
-import static io.eventdriven.ecommerce.shipments.Warehouse.*;
+import static io.eventdriven.ecommerce.payments.PaymentRequests.*;
+import static io.eventdriven.ecommerce.shipments.ShipmentRequests.*;
 import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.addProductItem;
+import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.addToCartOnPage;
 import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.checkOut;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpStatus.ACCEPTED;
@@ -15,17 +17,17 @@ import io.eventdriven.ecommerce.orders.OrderFacade;
 import io.eventdriven.ecommerce.payments.Payment;
 import io.eventdriven.ecommerce.payments.PaymentCommand.*;
 import io.eventdriven.ecommerce.payments.PaymentEvent;
-import io.eventdriven.ecommerce.payments.PaymentProvider;
 import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent.PaymentAuthorized;
 import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent.PaymentCaptured;
 import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent.PaymentFailed;
+import io.eventdriven.ecommerce.payments.sandbox.SandboxPaymentGateway;
 import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.ecommerce.shipments.ShipmentCommand.*;
 import io.eventdriven.ecommerce.shipments.ShipmentEvent;
-import io.eventdriven.ecommerce.shipments.Warehouse;
 import io.eventdriven.ecommerce.shipments.external.ShipmentExternalEvent.PackageWasSent;
 import io.eventdriven.ecommerce.shipments.external.ShipmentExternalEvent.ShipmentFailed;
 import io.eventdriven.ecommerce.shipments.external.ShipmentExternalEvent.StockReserved;
+import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
 import io.eventdriven.ecommerce.shoppingcarts.ShoppingCart;
 import io.eventdriven.ecommerce.shoppingcarts.external.ShoppingCartExternalEvent.ShoppingCartCheckedOut;
 import io.eventdriven.ecommerce.shoppingcarts.pricing.ChangeablePrices;
@@ -34,8 +36,10 @@ import io.eventdriven.ecommerce.shoppingcarts.productitems.ProductItem;
 import io.eventdriven.testing.api.ApiE2ESpecification;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,10 +54,10 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
     private Time time;
 
     @Autowired
-    protected PaymentProvider paymentProvider;
+    private SandboxPaymentGateway paymentGateway;
 
     @Autowired
-    private Warehouse warehouse;
+    private SandboxWarehouse warehouse;
 
     private final UUID customerId = UUID.randomUUID();
     private final ProductItem shoes = new ProductItem(UUID.randomUUID(), 2);
@@ -84,13 +88,13 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
         checkedOutCart = scenario(cartWithShoes, checkOut(customerId, weakETag(0)));
         orderWithOpenCheckout = scenario(checkedOutCart, payNow(customerId, orderId, paymentId));
         paidOrder = scenario(orderWithOpenCheckout, providerConfirms(paymentId));
-        sentOrder = scenario(paidOrder, sendsThePackage(shipmentId));
+        sentOrder = scenario(paidOrder, warehouseSendsThePackage(shipmentId));
         orderWithTimedOutPayment = scenario(checkedOutCart, time.passes(paymentValidity));
         orderCanceledBeforeThePayment = scenario(orderWithOpenCheckout, cancelOrder(customerId, orderId));
         orderClosedUnpaidWhileTheRetriedPaymentWaits = scenario(
                 paidOrder,
-                paymentProvider.refusesEverythingAfterAuthorizing(paymentId),
-                sendsThePackage(shipmentId),
+                providerRefusesEverythingAfterAuthorizing(paymentId),
+                warehouseSendsThePackage(shipmentId),
                 time.passes(timeToPay.minusHours(1)),
                 retryOrderPayment(customerId, orderId),
                 payNow(customerId, orderId, retriedPaymentId),
@@ -169,7 +173,38 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                         expectAppended("PaymentAuthorizationRequested", 1),
                         expectAppended("StockReserved", 1),
                         outcome ->
-                                assertThat(paymentProvider.callsFor(paymentId)).isEmpty());
+                                assertThat(paymentGateway.callsFor(paymentId)).isEmpty());
+    }
+
+    @Test
+    public void theFirstProductAddedThroughTheWebApiCarriesTheCustomerIdOfTheRequest() {
+        given().when(addProductItem(customerId, shoes.productId(), shoes.quantity()))
+                .then(expectEveryMessageForTheCustomer());
+    }
+
+    @Test
+    public void theFirstProductAddedOnTheShopPageCarriesTheCustomerIdOfTheRequest() {
+        given().when(addToCartOnPage(customerId, shoes.productId(), shoes.quantity()))
+                .then(expectEveryMessageForTheCustomer());
+    }
+
+    @Test
+    public void everyMessageOfACheckoutCarriesTheCustomerIdOfTheRequest() {
+        given(cartWithShoes).when(checkOut(customerId, weakETag(0))).then(expectEveryMessageForTheCustomer());
+    }
+
+    @Test
+    public void messagesCausedByTheProvidersConfirmationTakeTheCustomerIdOverFromThePayment() {
+        given(orderWithOpenCheckout)
+                .when(providerConfirms(paymentId))
+                .then(
+                        outcome -> assertThat(outcome.published())
+                                .filteredOn(envelope -> envelope.message() instanceof ConfirmPaymentAuthorization)
+                                .singleElement()
+                                .satisfies(fromOutside -> assertThat(
+                                                fromOutside.metadata().customerId())
+                                        .isNull()),
+                        expectEveryMessageForTheCustomer(ConfirmPaymentAuthorization.class));
     }
 
     @Test
@@ -199,7 +234,7 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                         expectResponse(SEE_OTHER),
                         expectNothingPublished(),
                         outcome ->
-                                assertThat(paymentProvider.callsFor(paymentId)).hasSize(1));
+                                assertThat(paymentGateway.callsFor(paymentId)).hasSize(1));
     }
 
     @Test
@@ -222,14 +257,14 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                         expectAppended("PaymentAuthorized", 1),
                         expectAppended("OrderConfirmed", 1),
                         expectMetric("ecommerce.order.lead.time", Map.of("ecommerce.order.stage", "paid"), 1),
-                        outcome ->
-                                assertThat(warehouse.wasAskedToSend(shipmentId)).isTrue());
+                        outcome -> assertThat(warehouse.requestsFor(shipmentId))
+                                .anyMatch(request -> request.startsWith("request:")));
     }
 
     @Test
     public void theCustomerIsChargedOnlyAfterThePackageWasSentAndThatCompletesTheOrder() {
         given(paidOrder)
-                .when(sendsThePackage(shipmentId))
+                .when(warehouseSendsThePackage(shipmentId))
                 .then(
                         expectPublished(
                                 new ConfirmPackageSent(shipmentId, carrier, trackingNumber),
@@ -250,18 +285,20 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                         expectMetric("ecommerce.order.revenue", Map.of(), 1),
                         expectMetric("ecommerce.order.lead.time", Map.of("ecommerce.order.stage", "sent"), 1),
                         expectMetric("ecommerce.order.lead.time", Map.of("ecommerce.order.stage", "completed"), 1),
-                        outcome -> assertThat(paymentProvider.callsFor(paymentId))
+                        outcome -> assertThat(paymentGateway.callsFor(paymentId))
                                 .contains("capture:%s".formatted(totalPrice)));
     }
 
     @Test
     public void theDeliveryIsRecordedByTheShipmentOnlyBecauseTheOrderAlreadyCompleted() {
-        given(sentOrder).when(deliversThePackage(shipmentId)).then(expectPublished(new DeliverPackage(shipmentId)));
+        given(sentOrder)
+                .when(warehouseDeliversThePackage(shipmentId))
+                .then(expectPublished(new DeliverPackage(shipmentId)));
     }
 
     @Test
     public void productsOutOfStockAreRecordedAtCheckoutWhileThePaymentIsStillPending() {
-        given(warehouse.isOutOf(shoes.productId()), addProductItem(customerId, shoes.productId(), shoes.quantity()))
+        given(warehouseIsOutOf(shoes.productId()), addProductItem(customerId, shoes.productId(), shoes.quantity()))
                 .when(checkOut(customerId, weakETag(0)))
                 .then(
                         expectResponse(ACCEPTED),
@@ -279,7 +316,7 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
     @Test
     public void productsOutOfStockWaitForThePaymentThenCancelTheOrderAndTheHoldWithoutCharging() {
         given(
-                        warehouse.isOutOf(shoes.productId()),
+                        warehouseIsOutOf(shoes.productId()),
                         addProductItem(customerId, shoes.productId(), shoes.quantity()),
                         checkOut(customerId, weakETag(0)),
                         payNow(customerId, orderId, paymentId))
@@ -291,13 +328,13 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                                 new RecordOrderPaymentAuthorization(orderId, paymentId, now),
                                 new CancelPayment(paymentId)),
                         outcome ->
-                                assertThat(paymentProvider.callsFor(paymentId)).contains("cancel"));
+                                assertThat(paymentGateway.callsFor(paymentId)).contains("cancel"));
     }
 
     @Test
     public void aRejectedFulfillmentCancelsTheOrderCancelsTheHoldAndReleasesTheStock() {
         given(paidOrder)
-                .when(rejectsTheRequest(shipmentId))
+                .when(warehouseRejectsTheRequest(shipmentId))
                 .then(
                         expectPublished(
                                 new RejectFulfillment(shipmentId),
@@ -312,7 +349,7 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                         expectAppended("PaymentCanceled", 1),
                         expectAppended("StockReleased", 1),
                         outcome ->
-                                assertThat(paymentProvider.callsFor(paymentId)).contains("cancel"));
+                                assertThat(paymentGateway.callsFor(paymentId)).contains("cancel"));
     }
 
     @Test
@@ -338,7 +375,7 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                         expectAppended("PaymentTimedOut", 1),
                         expectAppended("OrderPaymentFailed", 1),
                         outcome ->
-                                assertThat(paymentProvider.callsFor(paymentId)).contains("expire-checkout-session"));
+                                assertThat(paymentGateway.callsFor(paymentId)).contains("expire-checkout-session"));
     }
 
     @Test
@@ -392,7 +429,7 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                         expectAppended("OrderPaymentReleaseRequested", 1),
                         expectAppended("PaymentCanceled", 1),
                         outcome ->
-                                assertThat(paymentProvider.callsFor(paymentId)).contains("cancel"));
+                                assertThat(paymentGateway.callsFor(paymentId)).contains("cancel"));
     }
 
     @Test
@@ -412,13 +449,13 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                                 new RecordOrderPaymentAuthorization(orderId, paymentId, now)),
                         expectNothingAppended(),
                         outcome ->
-                                assertThat(paymentProvider.callsFor(paymentId)).containsOnlyOnce("cancel"));
+                                assertThat(paymentGateway.callsFor(paymentId)).containsOnlyOnce("cancel"));
     }
 
     @Test
     public void aFailedCaptureAfterThePackageWasSentWaitsForTheCustomerToPayAgain() {
-        given(paidOrder, paymentProvider.refusesEverythingAfterAuthorizing(paymentId))
-                .when(sendsThePackage(shipmentId))
+        given(paidOrder, providerRefusesEverythingAfterAuthorizing(paymentId))
+                .when(warehouseSendsThePackage(shipmentId))
                 .then(
                         expectPublished(
                                 new ConfirmPackageSent(shipmentId, carrier, trackingNumber),
@@ -438,8 +475,8 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
         given(
                         scenario(
                                 paidOrder,
-                                paymentProvider.refusesTheFirstCaptureOf(paymentId),
-                                sendsThePackage(shipmentId)),
+                                providerRefusesTheFirstCaptureOf(paymentId),
+                                warehouseSendsThePackage(shipmentId)),
                         retryOrderPayment(customerId, orderId),
                         payNow(customerId, orderId, retriedPaymentId))
                 .when(providerConfirms(retriedPaymentId))
@@ -455,7 +492,7 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
 
     @Test
     public void anOrderStillUnpaidAfterShippingWhenThePaymentIsDueIsClosedUnpaid() {
-        given(paidOrder, paymentProvider.refusesEverythingAfterAuthorizing(paymentId), sendsThePackage(shipmentId))
+        given(paidOrder, providerRefusesEverythingAfterAuthorizing(paymentId), warehouseSendsThePackage(shipmentId))
                 .when(time.passes(timeToPay))
                 .then(expectPublished(new CloseUnpaidOrder(orderId)));
     }
@@ -478,20 +515,20 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                         expectAppended("OrderCompleted", 1),
                         expectAppended("OrderClosedUnpaid", 0),
                         expectAppended("PaymentAuthorizationExpired", 0),
-                        outcome -> assertThat(paymentProvider.callsFor(retriedPaymentId))
+                        outcome -> assertThat(paymentGateway.callsFor(retriedPaymentId))
                                 .contains("capture:%s".formatted(totalPrice)));
     }
 
     @Test
     public void aPaymentWhoseCaptureFailedDoesNotTimeOutLater() {
-        given(paidOrder, paymentProvider.refusesEverythingAfterAuthorizing(paymentId), sendsThePackage(shipmentId))
+        given(paidOrder, providerRefusesEverythingAfterAuthorizing(paymentId), warehouseSendsThePackage(shipmentId))
                 .when(time.passes(paymentValidity))
                 .then(expectNothingPublished());
     }
 
     @Test
     public void anOrderIsNotClosedBeforeThePaymentIsDue() {
-        given(paidOrder, paymentProvider.refusesEverythingAfterAuthorizing(paymentId), sendsThePackage(shipmentId))
+        given(paidOrder, providerRefusesEverythingAfterAuthorizing(paymentId), warehouseSendsThePackage(shipmentId))
                 .when(time.passes(timeToPay.minusMinutes(1)))
                 .then(expectNothingPublished());
     }
@@ -506,6 +543,16 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
         return span(
                 "command.handle",
                 Map.of("eventdriven.command.type", commandType, "eventdriven.command.status", "success"));
+    }
+
+    private Expectation expectEveryMessageForTheCustomer(Class<?>... sentFromOutside) {
+        return outcome -> assertThat(Stream.concat(outcome.published().stream(), outcome.appended().stream())
+                        .filter(envelope ->
+                                Arrays.stream(sentFromOutside).noneMatch(type -> type.isInstance(envelope.message()))))
+                .isNotEmpty()
+                .allSatisfy(envelope -> assertThat(envelope.metadata().customerId())
+                        .as("Customer id of %s", envelope.message())
+                        .isEqualTo(customerId.toString()));
     }
 
     protected static Expectation expectAppended(String eventType, double count) {

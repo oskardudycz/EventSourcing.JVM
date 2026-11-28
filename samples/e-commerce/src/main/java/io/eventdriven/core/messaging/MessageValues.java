@@ -6,10 +6,11 @@ public record MessageValues(
         String messageId,
         String correlationId,
         String causationId,
+        @Nullable String customerId,
         @Nullable String traceId,
         @Nullable String spanId) {
 
     public MessageValues withMessageId(String messageId) {
-        return new MessageValues(messageId, correlationId, causationId, traceId, spanId);
+        return new MessageValues(messageId, correlationId, causationId, customerId, traceId, spanId);
     }
 }

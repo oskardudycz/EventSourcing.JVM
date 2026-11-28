@@ -20,7 +20,7 @@ import io.eventdriven.ecommerce.shipments.external.ShipmentSummaryRepository;
 import io.eventdriven.ecommerce.shipments.fulfillment.FulfillmentService;
 import io.eventdriven.ecommerce.shipments.fulfillment.FulfillmentServiceClient;
 import java.time.OffsetDateTime;
-import java.util.function.Function;
+import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -85,7 +85,7 @@ public class ShipmentsConfig {
             EventStore eventStore,
             MessageContext messageContext,
             MessageBus messageBus,
-            Function<Shipment.ProductItem, Boolean> isProductAvailable,
+            BiPredicate<Shipment.Id, Shipment.ProductItem> isProductAvailable,
             Supplier<OffsetDateTime> now) {
         var commandHandler = new CommandHandler<Shipment.Id, Shipment, ShipmentEvent>(
                 eventStore,

@@ -74,7 +74,7 @@ public class ShopTelemetryInBrowserTests extends BrowserE2ESpecification {
         given(cartWithTwoProducts)
                 .when(customer.checksOut())
                 .then(
-                        expectPageAt(customer.order()),
+                        outcome -> expectPageAt(customer.order()).verify(outcome),
                         expectPageShowing("Awaiting payment", "Pay now"),
                         expectNoFailedResponses(),
                         expectTrace(span(
@@ -123,7 +123,8 @@ public class ShopTelemetryInBrowserTests extends BrowserE2ESpecification {
         given(scenario(paidOrder, warehouse.sendsThePackageOf(customer), customer.waitsUntilTheOrderIs("Completed")))
                 .when(customer.opensOrders())
                 .then(
-                        expectPageAt("/shop/customers/%s/orders".formatted(customer.customerId)),
+                        outcome -> expectPageAt("/shop/customers/%s/orders".formatted(customer.customerId()))
+                                .verify(outcome),
                         expectPageShowing("Completed"));
     }
 
@@ -134,17 +135,19 @@ public class ShopTelemetryInBrowserTests extends BrowserE2ESpecification {
                 .then(
                         expectPageShowing("Completed"),
                         flushed(tracerProvider, loggerProvider),
-                        grafanaApi.expectTraceInTempo(
-                                traceWith(Map.of(
-                                        "eventdriven.command.type",
-                                        "PlaceOrder",
-                                        "eventdriven.stream.name",
-                                        "Order-" + customer.orderTail)),
-                                span(
-                                        "http post /shop/customers/{customerId}/cart/checkout",
+                        outcome -> grafanaApi
+                                .expectTraceInTempo(
+                                        traceWith(Map.of(
+                                                "eventdriven.command.type",
+                                                "PlaceOrder",
+                                                "eventdriven.stream.name",
+                                                "Order-" + customer.orderTail())),
                                         span(
-                                                "handle ShoppingCartCheckedOut",
-                                                span("handle PlaceOrder", span("command.handle"))))),
+                                                "http post /shop/customers/{customerId}/cart/checkout",
+                                                span(
+                                                        "handle ShoppingCartCheckedOut",
+                                                        span("handle PlaceOrder", span("command.handle")))))
+                                .verify(outcome),
                         grafanaApi.expectCommandsHandled("PlaceOrder"),
                         grafanaApi.expectEventsAppended("OrderCompleted"),
                         grafanaApi.expectLogsOf("e-commerce"),
@@ -168,7 +171,7 @@ public class ShopTelemetryInBrowserTests extends BrowserE2ESpecification {
 
     @Override
     protected boolean isAbout(Object message) {
-        return message.toString().contains(customer.customerId.toString());
+        return message.toString().contains(customer.customerId().toString());
     }
 
     private Expectation screenshotOf(String dashboardUid, String name) {

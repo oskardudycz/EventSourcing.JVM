@@ -1,5 +1,9 @@
 package io.eventdriven.ecommerce;
 
+import static io.eventdriven.ecommerce.orders.OrderRequests.payNow;
+import static io.eventdriven.ecommerce.payments.PaymentRequests.payOnTheCheckoutPage;
+import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.addProductItem;
+import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.checkOut;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -15,13 +19,25 @@ import io.eventdriven.core.messaging.kafka.KafkaMessageBus;
 import io.eventdriven.core.messaging.rabbitmq.RabbitMQMessageBus;
 import io.eventdriven.core.projections.LongPolling;
 import io.eventdriven.ecommerce.orders.Order;
+import io.eventdriven.ecommerce.orders.OrderCommand.RecordOrderPaymentAuthorization;
+import io.eventdriven.ecommerce.orders.OrderCommand.RecordOrderPaymentFailure;
+import io.eventdriven.ecommerce.orders.OrderFacade;
 import io.eventdriven.ecommerce.orders.pending.PendingOrder;
 import io.eventdriven.ecommerce.orders.pending.PendingOrderRepository;
+import io.eventdriven.ecommerce.payments.Payment;
+import io.eventdriven.ecommerce.payments.PaymentCommand.ConfirmPaymentAuthorization;
+import io.eventdriven.ecommerce.payments.PaymentCommand.TimeOutPayment;
+import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent.PaymentAuthorized;
+import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent.PaymentFailed;
+import io.eventdriven.ecommerce.shipments.Shipment;
+import io.eventdriven.ecommerce.shipments.ShipmentCommand.RequestFulfillment;
 import io.eventdriven.ecommerce.shoppingcarts.ShoppingCart;
 import io.eventdriven.ecommerce.shoppingcarts.ShoppingCartsConfig;
 import io.eventdriven.ecommerce.shoppingcarts.external.ShoppingCartExternalEvent;
 import io.eventdriven.ecommerce.shoppingcarts.productitems.PricedProductItem;
 import io.eventdriven.testing.TestDatabases;
+import io.eventdriven.testing.api.ApiE2ESpecification;
+import io.eventdriven.testing.eventstore.RecordedEventsConfiguration;
 import io.eventdriven.testing.messaging.kafka.KafkaTopics;
 import io.eventdriven.testing.messaging.rabbitmq.RabbitMQManagement;
 import io.eventdriven.testing.messaging.rabbitmq.RabbitMQQueues;
@@ -37,8 +53,11 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -54,6 +73,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
+import org.springframework.scheduling.config.FixedRateTask;
+import org.springframework.scheduling.config.ScheduledTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -395,6 +417,146 @@ public class ECommerceSettingsTests {
             try (var connection = dataSource.getConnection()) {
                 assertThat(connection.getMetaData().getDatabaseProductName()).isEqualTo("PostgreSQL");
             }
+        }
+    }
+
+    public record Deadlines(Duration paymentValidity, Duration paymentTerms, Set<Duration> workerIntervals) {}
+
+    private static Deadlines deadlinesOf(
+            Payment.Validity paymentValidity,
+            OrderFacade.PaymentTerms paymentTerms,
+            ScheduledTaskHolder scheduledTasks) {
+        var now = OffsetDateTime.now();
+
+        return new Deadlines(
+                Duration.between(now, paymentValidity.timesOutAt(now)),
+                Duration.between(now, paymentTerms.dueAt(now)),
+                scheduledTasks.getScheduledTasks().stream()
+                        .map(ScheduledTask::getTask)
+                        .flatMap(task -> task instanceof FixedRateTask fixedRate
+                                ? Stream.of(fixedRate.getIntervalDuration())
+                                : Stream.empty())
+                        .collect(Collectors.toSet()));
+    }
+
+    @DirtiesContext
+    @SpringBootTest(properties = "workers.scheduled=true")
+    @ActiveProfiles({"workshop", "in-memory"})
+    public static class WorkshopDeadlines {
+        @Autowired
+        private Payment.Validity paymentValidity;
+
+        @Autowired
+        private OrderFacade.PaymentTerms paymentTerms;
+
+        @Autowired
+        private ScheduledTaskHolder scheduledTasks;
+
+        @Test
+        public void theWorkshopProfileSetsShortDeadlines() {
+            assertThat(deadlinesOf(paymentValidity, paymentTerms, scheduledTasks))
+                    .isEqualTo(new Deadlines(
+                            Duration.ofMinutes(5), Duration.ofMinutes(10), Set.of(Duration.ofSeconds(15))));
+        }
+    }
+
+    @DirtiesContext
+    @SpringBootTest(properties = "workers.scheduled=true")
+    @ActiveProfiles("in-memory")
+    public static class DefaultDeadlines {
+        @Autowired
+        private Payment.Validity paymentValidity;
+
+        @Autowired
+        private OrderFacade.PaymentTerms paymentTerms;
+
+        @Autowired
+        private ScheduledTaskHolder scheduledTasks;
+
+        @Test
+        public void withoutTheWorkshopProfileTheDeadlinesStayLong() {
+            assertThat(deadlinesOf(paymentValidity, paymentTerms, scheduledTasks))
+                    .isEqualTo(new Deadlines(Duration.ofHours(24), Duration.ofDays(7), Set.of(Duration.ofMinutes(1))));
+        }
+    }
+
+    public abstract static class PurchaseDeadlines extends ApiE2ESpecification {
+        @Autowired
+        private Time time;
+
+        private final UUID customerId = UUID.randomUUID();
+        private final ShoppingCart.Id cartId = ShoppingCart.Id.of(customerId, 1);
+        private final Order.Id orderId = Order.Id.derivedFrom(cartId.value());
+        private final Payment.Id paymentId = Payment.Id.derivedFrom(orderId.value());
+        private final Shipment.Id shipmentId = Shipment.Id.derivedFrom(orderId.value());
+        private final TestStep[] orderWithOpenCheckout = {
+            addProductItem(customerId, UUID.randomUUID(), 1),
+            checkOut(customerId, weakETag(0)),
+            payNow(customerId, orderId, paymentId)
+        };
+
+        protected abstract Duration paymentValidity();
+
+        protected abstract Duration authorizationHold();
+
+        @Test
+        public void aPaymentTimesOutOnceItsValidityPasses() {
+            var timedOutAt = time.now().plus(paymentValidity());
+
+            given(orderWithOpenCheckout)
+                    .when(time.passes(paymentValidity()))
+                    .then(expectPublished(
+                            new TimeOutPayment(paymentId, timedOutAt),
+                            new PaymentFailed(orderId.value(), paymentId, timedOutAt),
+                            new RecordOrderPaymentFailure(orderId, paymentId, timedOutAt)));
+        }
+
+        @Test
+        public void payingOnTheSandboxPageHoldsTheMoneyForTheAuthorizationHold() {
+            var now = time.now();
+
+            given(orderWithOpenCheckout)
+                    .when(payOnTheCheckoutPage(paymentId, "4242 4242 4242 4242"))
+                    .then(expectPublished(
+                            new ConfirmPaymentAuthorization(paymentId, now.plus(authorizationHold())),
+                            new PaymentAuthorized(orderId.value(), paymentId, now),
+                            new RecordOrderPaymentAuthorization(orderId, paymentId, now),
+                            new RequestFulfillment(shipmentId)));
+        }
+
+        @Override
+        protected boolean isAbout(Object message) {
+            return message.toString().contains(customerId.toString());
+        }
+    }
+
+    @ActiveProfiles({"workshop", "in-memory"})
+    @SpringBootTest
+    @Import({OutsideWorld.class, RecordedEventsConfiguration.class})
+    public static class WorkshopPurchase extends PurchaseDeadlines {
+        @Override
+        protected Duration paymentValidity() {
+            return Duration.ofMinutes(5);
+        }
+
+        @Override
+        protected Duration authorizationHold() {
+            return Duration.ofMinutes(10);
+        }
+    }
+
+    @ActiveProfiles("in-memory")
+    @SpringBootTest
+    @Import({OutsideWorld.class, RecordedEventsConfiguration.class})
+    public static class DefaultPurchase extends PurchaseDeadlines {
+        @Override
+        protected Duration paymentValidity() {
+            return Duration.ofHours(24);
+        }
+
+        @Override
+        protected Duration authorizationHold() {
+            return Duration.ofDays(7);
         }
     }
 

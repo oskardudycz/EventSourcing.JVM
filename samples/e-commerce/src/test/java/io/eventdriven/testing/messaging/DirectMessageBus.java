@@ -30,7 +30,7 @@ public class DirectMessageBus implements MessageBus {
             var published = new MessageEnvelope<Object>(
                     message,
                     new MessageMetadata(
-                            messageId, messageId, messageId, null, null, new MessageSource.OnChannel("direct")));
+                            messageId, messageId, messageId, null, null, null, new MessageSource.OnChannel("direct")));
             middlewares.forEach(middleware -> middleware.accept(published));
             subscribers.stream()
                     .filter(subscriber -> subscriber.types().stream().anyMatch(type -> type.isInstance(message)))
@@ -42,6 +42,7 @@ public class DirectMessageBus implements MessageBus {
                                             messageId,
                                             messageId,
                                             messageId,
+                                            null,
                                             null,
                                             null,
                                             new MessageSource.InQueue(subscriber.queue())))));
