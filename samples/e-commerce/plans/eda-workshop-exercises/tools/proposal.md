@@ -1,6 +1,6 @@
 # Tools for the workshop
 
-After Q19 in `../qa.md`. Agreed: KurrentDB MCP left out of version 1 (Q17); Spring MCP with three tools in version 1.0 (Q19). The rest is still a proposal. Facts checked on 27 November 2026; versions in `../tools-and-versions/findings.md`.
+After Q19 in `../qa.md`. Agreed: KurrentDB MCP left out of version 1 (Q17); the e-commerce MCP server with three tools in version 1.0 (Q19). The rest is still a proposal. Facts checked on 27 November 2026; versions in `../tools-and-versions/findings.md`.
 
 ## In the browser, no install
 
@@ -22,7 +22,7 @@ After Q19 in `../qa.md`. Agreed: KurrentDB MCP left out of version 1 (Q17); Spri
 | Grafana MCP ([grafana/mcp-grafana](https://github.com/grafana/mcp-grafana), official) | TraceQL, PromQL, LogQL, dashboards, alert rules | Docker image `grafana/mcp-grafana` with `-t stdio` (README example); `--disable-write` for read-only | Needs a token or user and password; otel-lgtm has anonymous Admin, untested whether the server works without credentials |
 | KurrentDB MCP ([kurrent-io/mcp-server](https://github.com/kurrent-io/mcp-server), official) | Read streams and event metadata | A Python script (`server.py`, `requirements.txt`, started with `python`); no Docker image and no releases | Participants would need Python, or we package it in an image; 11 stars, last push March 2026 |
 | EventCatalog | Who sends and receives what | No MCP without a Scale licence | The LLM client reads `eventcatalog/specs/*.json` and `eventcatalog/domains/` as files |
-| Spring MCP (ours) | Read a stream with its events' metadata; the subscriptions with their checkpoints; the timeline joining events and spans per order | In the app, Spring AI 2.0.3 MCP server over HTTP | Version 1.0 (Q19); read-only; must not reveal the active scenario |
+| e-commerce MCP server (ours) | Read a stream with its events' metadata; the subscriptions with their checkpoints; the timeline joining events and spans per order | In the app, Spring AI 2.0.3 MCP server over HTTP | Version 1.0 (Q19); read-only; must not reveal the active scenario |
 
 LLM clients (Q27): the sample ships MCP config for Claude Code, Codex and OpenCode. Checked on 27 November 2026:
 
@@ -30,7 +30,7 @@ LLM clients (Q27): the sample ships MCP config for Claude Code, Codex and OpenCo
 - Codex: `.codex/config.toml` in the project, with an `[mcp_servers.<name>]` table. Codex loads project config only for trusted projects; an untrusted project ignores it (<https://developers.openai.com/codex/mcp>, <https://developers.openai.com/codex/config-advanced>). The repo root already has a `.codex` folder.
 - OpenCode: `opencode.json` with an `mcp` key; a server is `type: "local"` with a `command`, or `type: "remote"` with a `url` (<https://opencode.ai/docs/mcp-servers/>). OpenCode's v2 docs nest servers under `mcp.servers`, so the format depends on the version (<https://opencode.ai/v2/docs/mcp-servers/>). The repo root already has a `.opencode` folder.
 
-Grafana MCP runs through `docker`, and our Spring MCP is reached by URL, so nobody installs Node, Python or Go.
+Grafana MCP runs through `docker`, and the e-commerce MCP server is reached by URL, so nobody installs Node, Python or Go.
 
 ## KurrentDB MCP: value against effort
 
@@ -41,9 +41,9 @@ Read from `server.py` in [kurrent-io/mcp-server](https://github.com/kurrent-io/m
 - It also has write tools: `write_events_to_stream`, `create_projection`, `update_projection`. There is no read-only switch, so an LLM could append events to the shop's streams during an exercise.
 - The connection string comes from `KURRENTDB_CONNECTION_STRING`, or from a shell command in `KURRENTDB_CONNECTION_COMMAND`.
 
-Conclusion: packaging is cheap, but the value is low for these exercises, and the write tools are a risk. Decided in Q17: left out of version 1. Our Spring MCP reads the events with their metadata, read-only.
+Conclusion: packaging is cheap, but the value is low for these exercises, and the write tools are a risk. Decided in Q17: left out of version 1. The e-commerce MCP server reads the events with their metadata, read-only.
 
-## A Spring MCP server
+## The e-commerce MCP server
 
 Checked on 27 November 2026:
 
