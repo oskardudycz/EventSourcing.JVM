@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.eventdriven.core.messaging.MessageBus;
 import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.ecommerce.shipments.ShipmentCommand.ConfirmPackageSent;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -282,6 +284,42 @@ public class ECommerceDocumentationTests {
                     .getResponse()
                     .getContentAsString();
             return JsonMapper.builder().build().readTree(json);
+        }
+    }
+
+    @Nested
+    public class AnsweringFromTheDocsOnly {
+        private static final Path catalog = Path.of("eventcatalog");
+
+        @Test
+        public void eachToolsQuestionIsAnsweredByTheDocs() throws Exception {
+            var ordersService = Files.readString(catalog.resolve("domains/orders/services/orders-service/index.mdx"));
+            assertThat(ordersService.substring(ordersService.indexOf("receives:")))
+                    .as("the orders module receives PaymentFailed")
+                    .contains("io.eventdriven.ecommerce.payments.external.PaymentExternalEvent.PaymentFailed");
+
+            var ordersAsyncApi = JsonMapper.builder()
+                    .build()
+                    .readTree(mvc.perform(get("/springwolf/docs/orders"))
+                            .andReturn()
+                            .getResponse()
+                            .getContentAsString());
+            assertThat(ordersAsyncApi.get("channels").values().stream()
+                            .filter(channel -> channel.get("address").asString().equals("orders-payments-responses"))
+                            .map(channel -> channel.path("description").asString("")))
+                    .containsExactly("Bound to `payments-responses` with `ecommerce.order.*`.");
+
+            assertThat(Files.readString(catalog.resolve("domains/shipments/services/shipments-service/index.mdx")))
+                    .as("the shipments team owns the shipments service")
+                    .containsPattern("owners:\\s+- shipments");
+
+            assertThat(Files.readString(catalog.resolve("domains/payments/ubiquitous-language.mdx")))
+                    .contains("name: Capture");
+
+            mvc.perform(get("/v3/api-docs/orders"))
+                    .andExpect(
+                            jsonPath("$.paths['/customers/{customerId}/orders/{orderId}/cancel'].post.responses['202']")
+                                    .exists());
         }
     }
 

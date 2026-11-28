@@ -198,6 +198,31 @@ public class WorkshopComposeTests {
     }
 
     @Test
+    public void bothWorkshopProfilesStartTheMcpServersForAgents() throws Exception {
+        for (var profile : List.of("workshop", "workshop-services")) {
+            var services = JsonMapper.builder()
+                    .build()
+                    .readTree(dockerCompose("--profile", profile, "config", "--format", "json"))
+                    .path("services");
+
+            assertThat(services.propertyNames())
+                    .as("services of the profile %s", profile)
+                    .contains(
+                            "grafana-mcp",
+                            "postgres-agent-role",
+                            "postgres-mcp",
+                            "postgres-mcp-bridge",
+                            "kafbat-mcp-bridge",
+                            "rabbitmq-mcp");
+            assertThat(services.path("kafbat-ui")
+                            .path("environment")
+                            .path("MCP_ENABLED")
+                            .asString())
+                    .isEqualTo("true");
+        }
+    }
+
+    @Test
     public void withoutAFixedTagTheWorkshopPullsTheLatestImage() throws Exception {
         var services = JsonMapper.builder()
                 .build()

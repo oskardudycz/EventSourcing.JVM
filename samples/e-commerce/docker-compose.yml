@@ -116,6 +116,8 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: e-commerce
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      KAFKA_CLUSTERS_0_READONLY: 'true'
+      MCP_ENABLED: 'true'
     ports:
       - '${KAFBAT_UI_PORT:-8090}:8080'
     depends_on:
@@ -152,6 +154,7 @@ services:
     image: grafana/otel-lgtm:0.41.0
     environment:
       - GF_PLUGINS_PREINSTALL_AUTO_UPDATE=false
+      - PROMETHEUS_EXTRA_ARGS=--enable-feature=created-timestamp-zero-ingestion
     volumes:
       - ./observability/tempo-config.yaml:/otel-lgtm/tempo-config.yaml:ro
       - ./observability/dashboards:/otel-lgtm/dashboards:ro
@@ -173,6 +176,85 @@ services:
       target: eventcatalog
     ports:
       - '${EVENTCATALOG_PORT:-3001}:80'
+
+  grafana-mcp:
+    profiles: [ workshop, workshop-services ]
+    image: grafana/mcp-grafana:2.4.0
+    command:
+      - -t
+      - streamable-http
+      - --address=0.0.0.0:8000
+      - --allowed-hosts=localhost:${GRAFANA_MCP_PORT:-8091},127.0.0.1:${GRAFANA_MCP_PORT:-8091}
+      - --disable-write
+    environment:
+      GRAFANA_URL: http://otel-lgtm:3000
+    ports:
+      - '${GRAFANA_MCP_PORT:-8091}:8000'
+    depends_on:
+      - otel-lgtm
+
+  postgres-agent-role:
+    profiles: [ workshop, workshop-services ]
+    image: postgres:18.7-alpine
+    command: psql postgres://postgres:postgres@postgres:5432/postgres --quiet -v ON_ERROR_STOP=1 -f /agent-role.sql
+    labels:
+      org.springframework.boot.ignore: true
+    volumes:
+      - ./mcp/postgres/agent-role.sql:/agent-role.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - postgres
+
+  postgres-mcp:
+    profiles: [ workshop, workshop-services ]
+    image: crystaldba/postgres-mcp:0.3.0
+    command: [ "--access-mode=restricted", "--transport=sse", "--sse-host=0.0.0.0", "--sse-port=8000" ]
+    environment:
+      DATABASE_URI: postgresql://agent:agent@postgres:5432/postgres
+    ports:
+      - '${POSTGRES_MCP_PORT:-8092}:8000'
+    depends_on:
+      postgres-agent-role:
+        condition: service_completed_successfully
+    networks:
+      - postgres
+
+  postgres-mcp-bridge:
+    profiles: [ workshop, workshop-services ]
+    image: supercorp/supergateway:4.2.4
+    command: [ "--sse", "http://postgres-mcp:8000/sse", "--outputTransport", "streamableHttp", "--stateful", "--port", "8000" ]
+    ports:
+      - '${POSTGRES_MCP_BRIDGE_PORT:-8093}:8000'
+    depends_on:
+      - postgres-mcp
+    networks:
+      - postgres
+
+  kafbat-mcp-bridge:
+    profiles: [ workshop, workshop-services ]
+    image: supercorp/supergateway:4.2.4
+    command: [ "--sse", "http://kafbat-ui:8080/mcp/sse", "--outputTransport", "streamableHttp", "--stateful", "--port", "8000" ]
+    ports:
+      - '${KAFBAT_MCP_BRIDGE_PORT:-8094}:8000'
+    depends_on:
+      - kafbat-ui
+    networks:
+      - kafka
+
+  rabbitmq-mcp:
+    profiles: [ workshop, workshop-services ]
+    image: e-commerce-rabbitmq-mcp:${ECOMMERCE_IMAGE_TAG:-latest}
+    build:
+      context: ./mcp/rabbitmq
+    ports:
+      - '${RABBITMQ_MCP_PORT:-8095}:8000'
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - rabbitmq
 
   #######################################################
   #  E-commerce
