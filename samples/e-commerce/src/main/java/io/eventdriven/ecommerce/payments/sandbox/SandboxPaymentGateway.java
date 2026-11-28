@@ -4,6 +4,7 @@ import static io.eventdriven.ecommerce.payments.PaymentCommand.ConfirmPaymentAut
 import static io.eventdriven.ecommerce.payments.PaymentCommand.ConfirmPaymentCapture;
 
 import io.eventdriven.core.messaging.MessageBus;
+import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.ecommerce.payments.Payment;
 import io.eventdriven.ecommerce.payments.PaymentGateway;
 import java.net.URI;
@@ -17,6 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 // Stands in for the provider: it serves its own checkout page and sends the commands that the
@@ -52,12 +54,16 @@ public class SandboxPaymentGateway implements PaymentGateway {
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final Map<Payment.Id, List<String>> calls = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<Payment.Id, Set<Fault>> faults = new ConcurrentHashMap<>();
+    private final Map<String, Set<Fault>> customerFaults = new ConcurrentHashMap<>();
     private final MessageBus messageBus;
+    private final MessageContext context;
     private final Supplier<OffsetDateTime> now;
     private final Duration authorizationHold;
 
-    public SandboxPaymentGateway(MessageBus messageBus, Supplier<OffsetDateTime> now, Duration authorizationHold) {
+    public SandboxPaymentGateway(
+            MessageBus messageBus, MessageContext context, Supplier<OffsetDateTime> now, Duration authorizationHold) {
         this.messageBus = messageBus;
+        this.context = context;
         this.now = now;
         this.authorizationHold = authorizationHold;
     }
@@ -98,7 +104,8 @@ public class SandboxPaymentGateway implements PaymentGateway {
                 paymentId,
                 has(paymentId, Fault.Unreachable)
                         || has(paymentId, Fault.RefuseEverythingAfterAuthorizing)
-                        || faultsFor(paymentId).remove(Fault.RefuseTheFirstCapture));
+                        || faultsFor(paymentId).remove(Fault.RefuseTheFirstCapture)
+                        || ofTheCurrentCustomer(faults -> faults.remove(Fault.RefuseTheFirstCapture)));
 
         messageBus.publish(List.of(new ConfirmPaymentCapture(paymentId)));
     }
@@ -115,6 +122,18 @@ public class SandboxPaymentGateway implements PaymentGateway {
 
     public void switchOff(Payment.Id paymentId, Fault fault) {
         faultsFor(paymentId).remove(fault);
+    }
+
+    public void switchOnForCustomer(String customerId, Fault fault) {
+        faultsOfCustomer(customerId).add(fault);
+    }
+
+    public void switchOffForCustomer(String customerId, Fault fault) {
+        faultsOfCustomer(customerId).remove(fault);
+    }
+
+    public boolean isOnForCustomer(String customerId, Fault fault) {
+        return faultsOfCustomer(customerId).contains(fault);
     }
 
     public Set<Fault> faultsOf(Payment.Id paymentId) {
@@ -146,8 +165,16 @@ public class SandboxPaymentGateway implements PaymentGateway {
         return faults.computeIfAbsent(paymentId, id -> ConcurrentHashMap.newKeySet());
     }
 
+    private Set<Fault> faultsOfCustomer(String customerId) {
+        return customerFaults.computeIfAbsent(customerId, id -> ConcurrentHashMap.newKeySet());
+    }
+
+    private boolean ofTheCurrentCustomer(Predicate<Set<Fault>> check) {
+        return context.customerId().map(this::faultsOfCustomer).map(check::test).orElse(false);
+    }
+
     private boolean has(Payment.Id paymentId, Fault fault) {
-        return faultsFor(paymentId).contains(fault);
+        return faultsFor(paymentId).contains(fault) || ofTheCurrentCustomer(faults -> faults.contains(fault));
     }
 
     private static void failIf(Payment.Id paymentId, boolean failing) {

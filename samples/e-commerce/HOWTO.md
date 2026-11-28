@@ -87,6 +87,16 @@ To use RabbitMQ instead of Kafka, set `MESSAGING_BUS`:
 MESSAGING_BUS=rabbitmq docker compose --profile workshop up
 ```
 
+Compose also starts the shopper: a program that buys in the shop, as a person does, through the shop's web API and the sandbox pages. About every 10 to 20 seconds a new customer buys something. One in 20 pays with a declined card, one in 20 buys the sold-out shoes and cancels, and one in 20 gets the package rejected, so the dashboards and the alerts have something to show. The shopper decides only its own customers' packages, so your own packages wait for you on the sandbox warehouse page.
+
+To pick a scenario, set `WORKSHOP_SCENARIO` when you start:
+
+```shell
+WORKSHOP_SCENARIO=correlation docker compose --profile workshop up
+```
+
+A scenario switches on its faults and brings its named customers, who shop at fixed moments with fixed ids, so the faults happen the same way on every machine. The scenarios are `tools`, `correlation`, `idempotency`, `delivery-guarantees`, `concurrency-and-consistency`, `compensation-and-deadlines`, `tests` and `incident-01` to `incident-06`. An unknown name stops the application with the list of names. **Developer tools** › **Developer tools: scenario and faults**, at <http://localhost:8080/developer-tools>, shows the running scenario and the switches of the faults that an exercise turns on or off while the workshop runs.
+
 If a port is taken on your machine, set another one with its variable: `SHOP_PORT`, `GRAFANA_PORT`, `EVENTCATALOG_PORT`, `KAFBAT_UI_PORT`, `RABBITMQ_MANAGEMENT_PORT` and `PGWEB_PORT` for the browser tools, `POSTGRES_PORT`, `KAFKA_PORT`, `RABBITMQ_PORT`, `OTEL_GRPC_PORT` and `OTEL_HTTP_PORT` for the servers.
 
 The image tag comes from [.env](./.env), where `ECOMMERCE_IMAGE_TAG=latest`. CI publishes the images on each push to `main`, tagged `latest` and with the commit SHA. For a workshop, put a commit SHA there, so that everybody runs the same version. Compose pulls an image only if you don't have it yet. To get a newer `latest`, run `docker compose --profile workshop pull`.
@@ -105,7 +115,7 @@ With a JDK, Gradle runs the application from your local code next to the same se
 ./gradlew workshop
 ```
 
-The task starts the `workshop-services` Compose profile, which has every service above except the application, and runs the application with the `workshop` Spring profile. Both ways use the same short deadlines, so a deadline passes within a session: a payment times out after 5 minutes, the provider holds the money for 10 minutes, a customer whose payment failed has 10 minutes to pay again, and the workers look for what is due every 15 seconds. Add `-Pbus=rabbitmq` to use RabbitMQ. The application reaches the services on `localhost`, so this way doesn't run in a dev container, where Docker is the host's Docker; use the Docker-only way there.
+The task starts the `workshop-services` Compose profile, which has every service above except the application and the shopper, and runs the application with the `workshop` Spring profile and the shopper next to it. The shopper writes what it does to `build/workshop/shopper.log`. Add `-Pscenario=<name>` to pick a scenario, for example `./gradlew workshop -Pscenario=correlation`. Both ways use the same short deadlines, so a deadline passes within a session: a payment times out after 5 minutes, the provider holds the money for 10 minutes, a customer whose payment failed has 10 minutes to pay again, and the workers look for what is due every 15 seconds. Add `-Pbus=rabbitmq` to use RabbitMQ. The application reaches the services on `localhost`, so this way doesn't run in a dev container, where Docker is the host's Docker; use the Docker-only way there.
 
 When you stop the task, Spring Boot stops the services. To remove the services of either way, run `docker compose --profile workshop down`. Add `-v` to remove their data too.
 
@@ -119,7 +129,7 @@ Type any name and click **Log in**. There is no password. The shop gives you a n
 
 ## 3. Add products to the cart
 
-The shop opens the **Products** page. The header has links to your **Products**, **Cart** and **Orders**. **Developer tools** opens links to the sandbox warehouse (step 6), Swagger UI (step 7), Springwolf (step 8), the sandbox payments (step 9), EventCatalog (step 10) and Grafana (step 11). The header also shows your name.
+The shop opens the **Products** page. The header has links to your **Products**, **Cart** and **Orders**. **Developer tools** opens links to the sandbox warehouse (step 6), Swagger UI (step 7), Springwolf (step 8), the sandbox payments (step 9), EventCatalog (step 10), Grafana (step 11) and the page of the workshop's scenario and faults (step 1). The header also shows your name.
 
 ![The products page](./assets/howto/2-products.png)
 

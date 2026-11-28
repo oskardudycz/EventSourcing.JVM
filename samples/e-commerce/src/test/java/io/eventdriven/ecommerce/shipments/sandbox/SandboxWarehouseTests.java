@@ -6,14 +6,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.eventdriven.core.identifiers.Urns;
+import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.testing.messaging.DirectMessageBus;
+import io.eventdriven.testing.tracing.TestTracing;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 public class SandboxWarehouseTests {
-    private final SandboxWarehouse warehouse = new SandboxWarehouse(new DirectMessageBus(), Set.of());
+    private final MessageContext context = new TestTracing().messageContext();
+    private final SandboxWarehouse warehouse = new SandboxWarehouse(new DirectMessageBus(), context, Set.of());
+    private final String customer = UUID.randomUUID().toString();
+    private final String otherCustomer = UUID.randomUUID().toString();
     private final Shipment.Id shipmentId = shipment();
     private final Shipment.Id otherShipmentId = shipment();
     private final Shipment.ProductItem shoes = new Shipment.ProductItem(UUID.randomUUID(), 2);
@@ -37,6 +42,30 @@ public class SandboxWarehouseTests {
 
         assertThatThrownBy(() -> warehouse.isInStock(shipmentId, shoes)).isInstanceOf(IllegalStateException.class);
         assertThat(warehouse.isInStock(otherShipmentId, shoes)).isTrue();
+    }
+
+    @Test
+    public void aFailingStockCheckForACustomerFailsOnlyTheReservationsMadeForThatCustomer() {
+        warehouse.switchOnForCustomer(customer, StockCheckFails);
+
+        try (var _ = context.forCustomer(customer)) {
+            assertThatThrownBy(() -> warehouse.isInStock(shipmentId, shoes)).isInstanceOf(IllegalStateException.class);
+        }
+        try (var _ = context.forCustomer(otherCustomer)) {
+            assertThat(warehouse.isInStock(otherShipmentId, shoes)).isTrue();
+        }
+        assertThat(warehouse.isInStock(otherShipmentId, shoes)).isTrue();
+    }
+
+    @Test
+    public void switchingACustomersFaultOffRestoresTheNormalAnswer() {
+        warehouse.switchOnForCustomer(customer, StockCheckFails);
+        warehouse.switchOffForCustomer(customer, StockCheckFails);
+
+        try (var _ = context.forCustomer(customer)) {
+            assertThat(warehouse.isInStock(shipmentId, shoes)).isTrue();
+        }
+        assertThat(warehouse.isOnForCustomer(customer, StockCheckFails)).isFalse();
     }
 
     @Test

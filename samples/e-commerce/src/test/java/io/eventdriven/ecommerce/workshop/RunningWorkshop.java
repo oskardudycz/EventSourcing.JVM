@@ -76,6 +76,10 @@ final class RunningWorkshop {
         return orderId;
     }
 
+    String developerToolsPage() {
+        return get(ports.shopUrl() + "/developer-tools").body();
+    }
+
     List<String> kafkaTopics() {
         return names(getJson(ports.kafbatUIUrl() + "/api/clusters/e-commerce/topics?perPage=100")
                 .path("topics"));

@@ -35,8 +35,22 @@ public class WorkshopComposeTests {
 
         @BeforeAll
         void startTheWorkshopFromTheLocalImage() {
-            compose = workshopOn(ports, Map.of());
+            compose = workshopOn(ports, Map.of("WORKSHOP_SCENARIO", "delivery-guarantees"));
             compose.start();
+        }
+
+        @Test
+        public void theScenarioSetWhenStartingRunsWithItsFaultsOnAndTheShopperShopsInIt() {
+            workshop.awaitAnswering(ports.shopUrl() + "/shop/login");
+
+            assertThat(workshop.developerToolsPage())
+                    .contains("delivery-guarantees", "The warehouse&#39;s stock check fails for Eva", "Switch off");
+            await().atMost(Duration.ofMinutes(2))
+                    .untilAsserted(() -> assertThat(compose.getContainerByServiceName("shopper-1")
+                                    .orElseThrow()
+                                    .getLogs())
+                            .contains(
+                                    "The shopper starts shopping with the customers of scenario delivery-guarantees"));
         }
 
         @AfterAll
@@ -155,6 +169,20 @@ public class WorkshopComposeTests {
                 .path("environment");
 
         assertThat(environment.path("WORKSHOP_SCENARIO").asString()).isEqualTo("tools");
+    }
+
+    @Test
+    public void theScenarioSetWhenStartingReachesTheShopper() throws Exception {
+        var environment = JsonMapper.builder()
+                .build()
+                .readTree(dockerComposeWith(
+                        Map.of("WORKSHOP_SCENARIO", "tools"), "--profile", "workshop", "config", "--format", "json"))
+                .path("services")
+                .path("shopper")
+                .path("environment");
+
+        assertThat(environment.path("WORKSHOP_SCENARIO").asString()).isEqualTo("tools");
+        assertThat(environment.path("SHOP_URL").asString()).isEqualTo("http://ecommerce:8080");
     }
 
     @Test

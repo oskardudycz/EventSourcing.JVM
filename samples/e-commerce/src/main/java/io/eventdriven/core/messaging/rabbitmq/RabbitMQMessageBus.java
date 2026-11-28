@@ -1,5 +1,6 @@
 package io.eventdriven.core.messaging.rabbitmq;
 
+import com.rabbitmq.client.AMQP;
 import io.eventdriven.core.messaging.MessageBus;
 import io.eventdriven.core.messaging.MessageChannel;
 import io.eventdriven.core.messaging.MessageContext;
@@ -52,6 +53,7 @@ import org.springframework.amqp.rabbit.core.RabbitOperations;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.amqp.rabbit.retry.RejectAndDontRequeueRecoverer;
+import org.springframework.amqp.rabbit.support.DefaultMessagePropertiesConverter;
 import org.springframework.amqp.rabbit.support.RabbitExceptionTranslator;
 import org.springframework.amqp.support.converter.DefaultClassMapper;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
@@ -66,6 +68,7 @@ public class RabbitMQMessageBus implements MessageBus, SmartLifecycle, AutoClose
     public static final String TYPE_ID = DefaultClassMapper.DEFAULT_CLASSID_FIELD_NAME;
 
     public static final String DEAD_LETTERED = "messaging.dead_lettered";
+    private static final List<String> TRACE_CONTEXT_HEADERS = List.of("traceparent", "tracestate");
 
     private static final String CATCH_UP_PROBE = "catchUpProbe";
     private static final Set<String> MANDATORY_CHANNEL_SUFFIXES = Set.of("-requests", "-internal");
@@ -180,6 +183,22 @@ public class RabbitMQMessageBus implements MessageBus, SmartLifecycle, AutoClose
     }
 
     private record Prepared(RoutingTarget route, Message message, MessageValues values) {}
+
+    // The template turns the properties into AMQP ones after its observation wrote the trace context into them.
+    private static final class TraceContextRemoval extends DefaultMessagePropertiesConverter {
+        private final MessageContext context;
+
+        TraceContextRemoval(MessageContext context) {
+            this.context = context;
+        }
+
+        @Override
+        public AMQP.BasicProperties fromMessageProperties(MessageProperties properties, String charset) {
+            if (!context.sendsTraceContext()) TRACE_CONTEXT_HEADERS.forEach(properties.getHeaders()::remove);
+
+            return super.fromMessageProperties(properties, charset);
+        }
+    }
 
     @Override
     public MessageBus subscribe(String queue, MessageProcessor... processors) {
@@ -496,6 +515,7 @@ public class RabbitMQMessageBus implements MessageBus, SmartLifecycle, AutoClose
         publisher.setMandatory(mandatory);
         publisher.setObservationEnabled(true);
         publisher.setApplicationContext(applicationContext);
+        publisher.setMessagePropertiesConverter(new TraceContextRemoval(context));
         return publisher;
     }
 

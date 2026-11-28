@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Developer tools · Demo Shop</title>
+  <link rel="stylesheet" th:href="@{/css/shop.css}">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" th:href="@{/shop}">Demo Shop</a>
+  <span>Developer tools</span>
+</header>
+<main class="page">
+  <h1>Developer tools</h1>
+  <section class="card">
+    <h2>Scenario</h2>
+    <p th:if="${scenario}">Scenario <strong th:text="${scenario}">correlation</strong> runs.</p>
+    <p th:unless="${scenario}" class="muted">No scenario runs. Start the workshop with <code>WORKSHOP_SCENARIO=&lt;name&gt;</code>, or with <code>./gradlew workshop -Pscenario=&lt;name&gt;</code>, to pick one.</p>
+    <table class="lines" th:unless="${#lists.isEmpty(switches)}">
+      <thead><tr><th>Fault</th><th>Now</th><th></th></tr></thead>
+      <tbody>
+      <tr th:each="switch : ${switches}">
+        <td th:text="${switch.label()}">The message broker is unreachable</td>
+        <td th:text="${switch.on()} ? 'On' : 'Off'">Off</td>
+        <td class="actions">
+          <form method="post" th:action="@{/developer-tools/faults/{id}(id=${switch.id()})}">
+            <input type="hidden" name="on" th:value="${!switch.on()}">
+            <button class="button" type="submit" th:classappend="${switch.on()} ? 'primary'"
+                    th:text="${switch.on()} ? 'Switch off' : 'Switch on'">Switch on</button>
+          </form>
+        </td>
+      </tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="card" th:if="${offersTheSlowView}">
+    <h2>Slow view</h2>
+    <p class="muted">Slows down by 10 seconds the writes of the store subscription <code>order-statuses</code> for your own orders, so your order page and <code>GET /customers/{customerId}/orders/{orderId}</code> fall behind.</p>
+    <form th:if="${loggedIn}" method="post" th:action="@{/developer-tools/slow-view}">
+      <input type="hidden" name="on" th:value="${!slowViewOn}">
+      <button class="button" type="submit" th:classappend="${slowViewOn} ? 'primary'"
+              th:text="${slowViewOn} ? 'Switch off: Slow down my order statuses' : 'Switch on: Slow down my order statuses'">Switch on</button>
+    </form>
+    <p th:unless="${loggedIn}"><a th:href="@{/shop/login}">Log in</a> to slow down your order statuses.</p>
+  </section>
+</main>
+</body>
+</html>
