@@ -5,7 +5,6 @@ import static io.eventdriven.ecommerce.workshop.WorkshopRequests.switchFault;
 import static io.eventdriven.ecommerce.workshop.WorkshopRequests.switchTwoConsumersPerQueue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.awaitility.Awaitility.await;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.OK;
 import static org.springframework.http.HttpStatus.SEE_OTHER;
@@ -25,7 +24,6 @@ import io.eventdriven.testing.TestDatabases;
 import io.eventdriven.testing.api.ApiE2ESpecification;
 import io.eventdriven.testing.messaging.kafka.KafkaTopics;
 import java.io.UncheckedIOException;
-import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -315,9 +313,6 @@ public class DeveloperToolsTests {
         @AfterEach
         void oneConsumerPerQueueAgain() {
             consumers.consumersPerQueue(1);
-            await().atMost(Duration.ofSeconds(60))
-                    .untilAsserted(
-                            () -> assertThat(membersOfShipmentsInternal()).isEqualTo(1));
         }
 
         @Test
@@ -331,14 +326,15 @@ public class DeveloperToolsTests {
         }
 
         @Test
-        public void switchingTwoConsumersPerQueueOnStartsASecondConsumerOnEachQueue() {
+        public void switchingTwoConsumersPerQueueOnAnswersOnceEachQueueHasTwoConsumersWithPartitions() {
             given().when(switchTwoConsumersPerQueue(true))
                     .then(
                             expectResponse(SEE_OTHER),
                             outcome -> assertThat(consumers.consumersPerQueue()).isEqualTo(2),
-                            outcome -> await().atMost(Duration.ofSeconds(60))
-                                    .untilAsserted(() -> assertThat(membersOfShipmentsInternal())
-                                            .isEqualTo(2)));
+                            outcome -> assertThat(partitionsOfEachShipmentsInternalConsumer())
+                                    .hasSize(2)
+                                    .allSatisfy(
+                                            partitions -> assertThat(partitions).isPositive()));
         }
 
         @Test
@@ -349,19 +345,19 @@ public class DeveloperToolsTests {
         }
 
         @Test
-        public void switchingTwoConsumersPerQueueOffLeavesOneConsumerOnEachQueue() {
+        public void switchingTwoConsumersPerQueueOffAnswersOnceEachQueueHasOneConsumerWithAllPartitions() {
             given(switchTwoConsumersPerQueue(true))
                     .when(switchTwoConsumersPerQueue(false))
                     .then(
                             expectResponse(SEE_OTHER),
                             outcome -> assertThat(consumers.consumersPerQueue()).isEqualTo(1),
-                            outcome -> await().atMost(Duration.ofSeconds(60))
-                                    .untilAsserted(() -> assertThat(membersOfShipmentsInternal())
-                                            .isEqualTo(1)));
+                            outcome -> assertThat(partitionsOfEachShipmentsInternalConsumer())
+                                    .singleElement()
+                                    .isEqualTo(3));
         }
 
-        private static int membersOfShipmentsInternal() {
-            return KafkaTopics.membersOf(TestDatabases.kafkaBootstrapServers(), shipmentsInternal);
+        private static List<Integer> partitionsOfEachShipmentsInternalConsumer() {
+            return KafkaTopics.partitionsOfEachMemberOf(TestDatabases.kafkaBootstrapServers(), shipmentsInternal);
         }
     }
 }

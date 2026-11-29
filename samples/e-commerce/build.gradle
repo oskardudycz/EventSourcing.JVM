@@ -95,6 +95,7 @@ dependencies {
   testImplementation 'org.springframework.boot:spring-boot-micrometer-tracing-test'
   testImplementation 'org.springframework.boot:spring-boot-micrometer-metrics-test'
   testImplementation 'io.opentelemetry:opentelemetry-sdk-testing'
+  testImplementation 'io.opentelemetry:opentelemetry-exporter-logging-otlp'
   testImplementation 'org.testcontainers:testcontainers'
   testImplementation 'org.testcontainers:testcontainers-postgresql'
   testImplementation 'org.testcontainers:testcontainers-kafka'
@@ -122,6 +123,7 @@ tasks.named('test') {
   maxParallelForks = (findProperty('forks') ?: 2) as int
   doFirst {
     delete 'logs/test.log'
+    delete 'build/test-traces'
   }
   testLogging.showStandardStreams = true
   testLogging.exceptionFormat = 'full'

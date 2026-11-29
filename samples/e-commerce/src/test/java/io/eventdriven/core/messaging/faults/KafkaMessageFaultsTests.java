@@ -47,18 +47,22 @@ public class KafkaMessageFaultsTests extends BrokerMessageFaultsTests {
     }
 
     @Test
-    public void twoConsumersPerQueueGiveTheQueuesGroupTwoMembersUntilTheyAreSwitchedOff() {
-        assertThat(KafkaTopics.membersOf(bootstrapServers, orders)).isEqualTo(1);
+    public void twoConsumersPerQueueHaveTheirPartitionsOnceTheSwitchReturns() {
+        assertThat(KafkaTopics.partitionsOfEachMemberOf(bootstrapServers, orders))
+                .singleElement()
+                .isEqualTo(3);
 
         bus.consumersPerQueue(2);
-        await().atMost(Duration.ofSeconds(60))
-                .untilAsserted(() -> assertThat(KafkaTopics.membersOf(bootstrapServers, orders))
-                        .isEqualTo(2));
+
+        assertThat(KafkaTopics.partitionsOfEachMemberOf(bootstrapServers, orders))
+                .hasSize(2)
+                .allSatisfy(partitions -> assertThat(partitions).isPositive());
 
         bus.consumersPerQueue(1);
-        await().atMost(Duration.ofSeconds(60))
-                .untilAsserted(() -> assertThat(KafkaTopics.membersOf(bootstrapServers, orders))
-                        .isEqualTo(1));
+
+        assertThat(KafkaTopics.partitionsOfEachMemberOf(bootstrapServers, orders))
+                .singleElement()
+                .isEqualTo(3);
     }
 
     @Override

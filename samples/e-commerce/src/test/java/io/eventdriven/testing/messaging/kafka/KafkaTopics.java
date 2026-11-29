@@ -72,14 +72,14 @@ public final class KafkaTopics {
         }
     }
 
-    public static int membersOf(String bootstrapServers, String group) {
+    public static List<Integer> partitionsOfEachMemberOf(String bootstrapServers, String group) {
         try (var admin = AdminClient.create(Map.<String, Object>of("bootstrap.servers", bootstrapServers))) {
-            return admin.describeConsumerGroups(List.of(group))
-                    .all()
-                    .get()
-                    .get(group)
-                    .members()
-                    .size();
+            var description =
+                    admin.describeConsumerGroups(List.of(group)).all().get().get(group);
+
+            return description.members().stream()
+                    .map(member -> member.assignment().topicPartitions().size())
+                    .toList();
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }

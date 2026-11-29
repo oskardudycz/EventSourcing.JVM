@@ -9,6 +9,9 @@
         <Pattern>%d %p %c{1.} [%t] %m%n</Pattern>
       </PatternLayout>
     </File>
+    <File name="LogToTraceFile" fileName="build/test-traces/traces-${sys:org.gradle.test.worker:-0}.jsonl" append="true">
+      <PatternLayout pattern="%m%n"/>
+    </File>
     <OpenTelemetry name="LogToOpenTelemetry" captureMapMessageAttributes="true" captureContextDataAttributes="*"/>
   </Appenders>
   <Loggers>
@@ -25,6 +28,9 @@
     </Logger>
     <Logger name="org.springframework.amqp" level="debug" additivity="false">
       <AppenderRef ref="LogToFile"/>
+    </Logger>
+    <Logger name="io.opentelemetry.exporter.logging.otlp.OtlpJsonLoggingSpanExporter" level="info" additivity="false">
+      <AppenderRef ref="LogToTraceFile"/>
     </Logger>
     <Root level="error">
       <AppenderRef ref="LogToConsole"/>
