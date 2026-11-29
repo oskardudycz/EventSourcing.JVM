@@ -25,12 +25,13 @@ Read more: [Optimistic concurrency for pessimistic times](https://event-driven.i
 
 **What you find**
 
-- Reading the cart (`Cart`) answers with an `ETag` header, such as `W/"2"`. That's the cart stream's version. After you add a product, it grows by one, the same as the stream's last `stream_position`.
-- `RemoveProductItemFromShoppingCart` or `CheckOutShoppingCart` with the old value in `If-Match` answers `412 Precondition Failed`. Reading the cart again gives you the current `ETag`.
+- Reading the cart (`Cart`) answers with an `ETag` header, such as `W/"2"`. That's the cart stream's version.
+- The add answers the new version in its `ETag`, such as `W/"3"`, the same as the stream's last `stream_position`. A read right after it often still answers `W/"2"`: the cart is read from a view, and the view gets the new event a few milliseconds later. With `W/"2"` in `If-None-Match`, the read waits until the view has a newer version, and answers `W/"3"`.
+- `RemoveProductItemFromShoppingCart` or `CheckOutShoppingCart` with the old value in `If-Match` answers `412 Precondition Failed`. Its detail says which version the cart is at, such as "expected version 2, but it is at version 3", but no header carries it. Reading the cart again gives you the current `ETag`.
 
 **Why**
 
-It's the same rule as in task 1, for any client of the web API. The client says which version it read, in `If-Match`. If the cart has changed since, the shop refuses the change with `412`, and the client has to read the cart again. Every change answers with the new version in `ETag`. Nothing needs to change.
+It's the same rule as in task 1, for any client of the web API. The client says which version it read, in `If-Match`. If the cart has changed since, the shop refuses the change with `412`, and the client has to read the cart again. Every change answers with the new version in `ETag`, so a client keeps that one instead of reading the cart again: a read can come from a view that is a few milliseconds behind. Nothing needs to change.
 
 In the code: the controller reads `If-Match` in [ShoppingCartsController.java:112-118](../../src/main/java/io/eventdriven/ecommerce/shoppingcarts/ShoppingCartsController.java#L112-L118) and answers with the new version in [ShoppingCartsController.java:81](../../src/main/java/io/eventdriven/ecommerce/shoppingcarts/ShoppingCartsController.java#L81), and a conflict becomes `412` in [ApiExceptionHandler.java:25-28](../../src/main/java/io/eventdriven/ecommerce/ApiExceptionHandler.java#L25-L28). The sample's README explains it in [The web API and the shop](../../README.md#the-web-api-and-the-shop).
 
