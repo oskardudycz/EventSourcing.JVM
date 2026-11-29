@@ -15,7 +15,6 @@ import io.eventdriven.ecommerce.Time;
 import io.eventdriven.ecommerce.orders.OrderCommand.RecordOrderPaymentAuthorization;
 import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent.PaymentFailed;
 import io.eventdriven.ecommerce.shoppingcarts.external.ShoppingCartExternalEvent.ShoppingCartCheckedOut;
-import io.opentelemetry.sdk.trace.data.SpanData;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -122,11 +121,10 @@ public abstract class IdempotencyScenarioTests extends ScenarioSpecification {
         given(scenario(workshopRuns, chloesPurchase.paid()))
                 .when(sendPackage(chloesPurchase.orderId()))
                 .then(outcome -> {
-                    var deliveries = spansOf(chloesPurchase).stream()
-                            .filter(span -> span.getName().equals("handle PaymentAuthorized"))
-                            .filter(this::isHandledFromTheBus)
-                            .map(span -> attribute(span, "messaging.message.id"))
-                            .toList();
+                    var deliveries =
+                            handlings(chloesPurchase, "PaymentAuthorized", "orders-payments-responses").stream()
+                                    .map(span -> attribute(span, "messaging.message.id"))
+                                    .toList();
 
                     assertThat(deliveries).as("deliveries of PaymentAuthorized").hasSize(2);
                     assertThat(deliveries.getFirst()).isEqualTo(deliveries.getLast());
@@ -142,9 +140,7 @@ public abstract class IdempotencyScenarioTests extends ScenarioSpecification {
 
         given(scenario(workshopRuns, purchase.waitingForThePayment()))
                 .when(payOnTheCheckoutPage(purchase.paymentId(), card))
-                .then(outcome -> assertThat(spansOf(purchase).stream()
-                                .filter(span -> span.getName().equals("handle PaymentAuthorized"))
-                                .filter(this::isHandledFromTheBus))
+                .then(outcome -> assertThat(handlings(purchase, "PaymentAuthorized", "orders-payments-responses"))
                         .hasSize(1));
     }
 
@@ -156,11 +152,5 @@ public abstract class IdempotencyScenarioTests extends ScenarioSpecification {
         given(cartWithTwoProducts)
                 .when(attempt(checkOut(purchase.customerId(), weakETag(0))))
                 .then(expectResponse(PRECONDITION_FAILED));
-    }
-
-    private boolean isHandledFromTheBus(SpanData span) {
-        return spans.getFinishedSpanItems().stream()
-                .anyMatch(parent -> parent.getSpanId().equals(span.getParentSpanId())
-                        && parent.getName().equals("orders-payments-responses process"));
     }
 }

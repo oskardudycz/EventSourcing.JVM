@@ -10,6 +10,7 @@ import io.opentelemetry.sdk.trace.data.SpanData;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,24 @@ public abstract class ObservabilityScenarioTests extends ScenarioSpecification {
     private static final String ordersPaymentsResponses = "orders-payments-responses process";
     private static final List<String> checkOutEvents =
             List.of("ShoppingCartCheckedOut", "OrderPlaced", "PaymentAuthorizationRequested", "StockReserved");
+
+    private static final List<String> flowStarts = List.of("ShoppingCartCheckedOut", "CheckoutSessionCreated");
+    private static final Map<String, String> causedByTheHandlingOf = Map.ofEntries(
+            Map.entry("OrderPlaced", "PlaceOrder"),
+            Map.entry("PaymentAuthorizationRequested", "AuthorizePayment"),
+            Map.entry("StockReserved", "ReserveStock"),
+            Map.entry("OrderStockReserved", "RecordOrderStockReservation"),
+            Map.entry("PaymentAuthorized", "ConfirmPaymentAuthorization"),
+            Map.entry("OrderPaymentAuthorized", "RecordOrderPaymentAuthorization"),
+            Map.entry("OrderConfirmed", "RecordOrderPaymentAuthorization"),
+            Map.entry("FulfillmentRequested", "RequestFulfillment"),
+            Map.entry("PackageWasSent", "ConfirmPackageSent"),
+            Map.entry("OrderPackageSent", "RecordOrderPackageSent"),
+            Map.entry("OrderPaymentDue", "RecordOrderPackageSent"),
+            Map.entry("PaymentCaptureRequested", "CapturePayment"),
+            Map.entry("PaymentCaptured", "ConfirmPaymentCapture"),
+            Map.entry("OrderPaymentCaptured", "RecordOrderPaymentCapture"),
+            Map.entry("OrderCompleted", "RecordOrderPaymentCapture"));
 
     @Test
     public void aPurchaseHasTwoCorrelationIdsAndAChainOfCausation() {
@@ -52,16 +71,14 @@ public abstract class ObservabilityScenarioTests extends ScenarioSpecification {
                                     .isEqualTo(checkOut));
                     assertThat(correlationIdOf(events, "PaymentAuthorized")).isEqualTo(payNow);
                     assertThat(events)
-                            .filteredOn(event -> !event.get("causation_id").equals(event.get("correlation_id")))
-                            .isNotEmpty()
-                            .allSatisfy(event -> assertThat(handlings)
-                                    .as("the handling of the message that caused %s", typeOf(event))
-                                    .anySatisfy(handling -> {
-                                        assertThat(attribute(handling, "messaging.message.id"))
-                                                .isEqualTo(String.valueOf(event.get("causation_id")));
-                                        assertThat(attribute(handling, "messaging.message.correlation_id"))
-                                                .isEqualTo(String.valueOf(event.get("correlation_id")));
-                                    }));
+                            .filteredOn(event -> flowStarts.contains(typeOf(event)))
+                            .hasSize(flowStarts.size())
+                            .allSatisfy(event -> assertThat(event.get("causation_id"))
+                                    .as("causation id of %s, which starts its flow", typeOf(event))
+                                    .isEqualTo(event.get("correlation_id")));
+                    assertThat(causesOf(events, handlings))
+                            .as("the message whose handling caused each event")
+                            .containsExactlyInAnyOrderEntriesOf(causedByTheHandlingOf);
                 });
     }
 
@@ -198,5 +215,24 @@ public abstract class ObservabilityScenarioTests extends ScenarioSpecification {
                 .filter(answer -> new String(answer.value(), StandardCharsets.UTF_8)
                         .contains(purchase.paymentId().value()))
                 .toList();
+    }
+
+    private static Map<String, String> causesOf(List<Map<String, Object>> events, List<SpanData> handlings) {
+        var causes = new TreeMap<String, String>();
+        for (var event : events) {
+            if (flowStarts.contains(typeOf(event))) continue;
+
+            causes.put(
+                    typeOf(event),
+                    handlings.stream()
+                            .filter(handling -> String.valueOf(event.get("causation_id"))
+                                            .equals(attribute(handling, "messaging.message.id"))
+                                    && String.valueOf(event.get("correlation_id"))
+                                            .equals(attribute(handling, "messaging.message.correlation_id")))
+                            .map(handling -> handling.getName().replace("handle ", ""))
+                            .distinct()
+                            .collect(Collectors.joining(", ")));
+        }
+        return causes;
     }
 }
