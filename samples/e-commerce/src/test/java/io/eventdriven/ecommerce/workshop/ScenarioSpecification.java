@@ -310,6 +310,12 @@ public abstract class ScenarioSpecification extends ApiE2ESpecification {
     }
 
     protected SpanData handling(Purchase purchase, String messageType, String queue) {
+        return handlings(purchase, messageType, queue).stream()
+                .reduce((first, second) -> second)
+                .orElseThrow(() -> new AssertionError("No handling of %s on %s".formatted(messageType, queue)));
+    }
+
+    protected List<SpanData> handlings(Purchase purchase, String messageType, String queue) {
         var all = spans.getFinishedSpanItems();
 
         return spansOf(purchase).stream()
@@ -317,8 +323,7 @@ public abstract class ScenarioSpecification extends ApiE2ESpecification {
                 .filter(span -> all.stream()
                         .anyMatch(parent -> parent.getSpanId().equals(span.getParentSpanId())
                                 && parent.getName().startsWith(queue + " ")))
-                .reduce((first, second) -> second)
-                .orElseThrow(() -> new AssertionError("No handling of %s on %s".formatted(messageType, queue)));
+                .toList();
     }
 
     protected List<SpanData> spansNamed(Purchase purchase, String name) {

@@ -12,7 +12,6 @@ import io.eventdriven.ecommerce.orders.OrderEvent.OrderPaymentCaptured;
 import io.eventdriven.testing.TestDatabases;
 import io.eventdriven.testing.logging.CapturedLogs;
 import io.eventdriven.testing.messaging.kafka.KafkaTopics;
-import io.opentelemetry.sdk.trace.data.SpanData;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -72,22 +71,15 @@ public abstract class IncidentScenarioTests {
             given(scenario(workshopRuns, noahsPurchase.paid()))
                     .when(sendPackage(noahsPurchase.orderId()))
                     .then(outcome -> {
-                        var deliveries = spansOf(noahsPurchase).stream()
-                                .filter(span -> span.getName().equals("handle PaymentAuthorized"))
-                                .filter(this::isHandledFromTheBus)
-                                .map(span -> attribute(span, "messaging.message.id"))
-                                .toList();
+                        var deliveries =
+                                handlings(noahsPurchase, "PaymentAuthorized", "orders-payments-responses").stream()
+                                        .map(span -> attribute(span, "messaging.message.id"))
+                                        .toList();
 
                         assertThat(deliveries).hasSize(2);
                         assertThat(deliveries.getFirst()).isEqualTo(deliveries.getLast());
                         assertThat(eventsOf(noahsPurchase, "PaymentCaptured")).hasSize(1);
                     });
-        }
-
-        private boolean isHandledFromTheBus(SpanData span) {
-            return spans.getFinishedSpanItems().stream()
-                    .anyMatch(parent -> parent.getSpanId().equals(span.getParentSpanId())
-                            && parent.getName().equals("orders-payments-responses process"));
         }
     }
 
