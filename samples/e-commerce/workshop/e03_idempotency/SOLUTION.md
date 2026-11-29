@@ -1,6 +1,6 @@
 # Exercise 3: Idempotency, the solution
 
-Words from the kit's list used here: [at-least-once delivery](../README.md#at-least-once-delivery), [idempotent handling](../README.md#idempotent-handling), [predictable ids](../README.md#predictable-ids).
+Words from the kit's list used here: [at-least-once delivery](../README.md#at-least-once-delivery), [idempotent handling](../README.md#idempotent-handling), [predictable ids](../README.md#predictable-ids), [store subscription and checkpoint](../README.md#store-subscription-and-checkpoint).
 
 In every case of this exercise, nothing needs to change. What differs is what made the copy harmless.
 
