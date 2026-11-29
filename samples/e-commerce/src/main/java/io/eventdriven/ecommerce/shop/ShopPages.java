@@ -62,7 +62,7 @@ public class ShopPages {
         var cookie = new Cookie(customerCookie, customer.cookie());
         cookie.setPath("/");
         cookie.setHttpOnly(true);
-        cookie.setMaxAge((int) loginLifetime.toSeconds());
+        cookie.setMaxAge(Math.toIntExact(loginLifetime.toSeconds()));
         response.addCookie(cookie);
 
         return "redirect:/shop/customers/%s/products".formatted(customer.customerId());

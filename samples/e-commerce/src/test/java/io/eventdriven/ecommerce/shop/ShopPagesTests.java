@@ -93,6 +93,11 @@ public class ShopPagesTests extends ApiE2ESpecification {
         public void aCookieWithoutACustomerIdSendsTheVisitorToTheLogin() {
             given().when(openShopWithCookie("Marty")).then(expectResponse(FOUND, redirectsTo("/shop/login")));
         }
+
+        @Test
+        public void aCookieWhoseCustomerIdIsNotAnIdSendsTheVisitorToTheLogin() {
+            given().when(openShopWithCookie("Marty:McFly")).then(expectResponse(FOUND, redirectsTo("/shop/login")));
+        }
     }
 
     @Nested

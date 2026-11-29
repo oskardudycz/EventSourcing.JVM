@@ -80,7 +80,7 @@ public class SandboxPaymentsPageTests extends ApiE2ESpecification {
         }
 
         @Test
-        public void switchingAFaultOffRestoresTheNormalAnswer() {
+        public void switchingAFaultOffClearsItForThePayment() {
             given(scenario(paidOrder, providerIsUnreachableFor(paymentId)))
                     .when(switchPaymentFault(paymentId, SandboxPaymentGateway.Fault.Unreachable, false))
                     .then(outcome ->
