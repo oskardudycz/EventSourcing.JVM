@@ -6,6 +6,12 @@
 WORKSHOP_SCENARIO=incident-04 docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=incident-04
+```
+
 ## The ticket
 
 > **Support:** "This customer's order page says "Your order is being placed" for a long time. Did we lose the order? The customer is `9642cfff-b884-4dad-994d-4f7bad826f22`."

@@ -121,9 +121,6 @@ jobs:
           - context: samples/e-commerce
             target: eventcatalog
             image: ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce-eventcatalog
-          - context: samples/e-commerce/mcp/rabbitmq
-            target: ''
-            image: ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce-rabbitmq-mcp
 
     env:
       PUBLISH: ${{ github.event_name == 'push' && github.repository == 'oskardudycz/EventSourcing.JVM' }}

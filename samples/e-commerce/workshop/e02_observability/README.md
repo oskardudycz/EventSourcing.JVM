@@ -26,6 +26,12 @@ Start the workshop with the scenario `observability`:
 WORKSHOP_SCENARIO=observability docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=observability
+```
+
 | Customer | Id | Shops |
 | --- | --- | --- |
 | Ben | `de5ea32a-c6a2-45b7-8ad2-c8dec11c76d1` | 30 seconds after the shopper starts: buys, pays, and the shopper sends his package |
@@ -55,8 +61,8 @@ This task shows how the correlation and causation ids pass from message to messa
 Buy something yourself, as in [exercise 1](../e01_tools/): log in, add two products, check out, pay with `4242 4242 4242 4242`, and send the package on the sandbox warehouse page.
 
 1. In pgweb, read `correlationId` and `causationId` in the `message_metadata` of your purchase's events. The saved query "Events of one correlation id" helps. How many correlation ids do you find, leaving out the products you added? Which events share each one, and which click started it?
-2. For each event, find the message its causation id points to. Some of them aren't in the database. Where are they?
-3. In Tempo, open the trace of your payment on the sandbox page. Read `messaging.message.correlation_id` on the spans named `handle ConfirmPaymentAuthorization`. You find an id that is in none of your events. Which span carries it, and which span carries the id of **Pay now**? Which correlation id do the events stored after the confirmation carry, and why?
+2. For each event, find the message its causation id points to. Is any of them in the database? Where are the others?
+3. In Tempo, find the two spans named `handle ConfirmPaymentAuthorization` of your payment: one is in the trace of your payment on the sandbox page (`{ name = "http post /sandbox/checkout/{sessionId}" }` at the time you paid), the other in the **Pay now** trace. Read `messaging.message.correlation_id` on both. One carries an id that is in none of your events. Which one, and which one carries the id of **Pay now**? Which correlation id do the events stored after the confirmation carry, and why?
 
 <details>
 <summary>Hint</summary>
@@ -71,9 +77,9 @@ This task shows how to follow a purchase whose trace is broken.
 
 Ben's customer id is `de5ea32a-c6a2-45b7-8ad2-c8dec11c76d1`, so his order is `Order-de5ea32a-c6a2-45b7-8ad2-c8dec11c76d1-1`.
 
-1. Count the traces of Ben's purchase in Tempo, and compare them with yours. Where do the extra traces start?
+1. Find the traces of Ben's purchase in Tempo with `{ span.customerId = "de5ea32a-c6a2-45b7-8ad2-c8dec11c76d1" }`, and yours with your customer id. Each of your traces starts with an HTTP request. Where do the traces start that yours don't have?
 2. Check whether Ben's messages are still linked by their correlation and causation ids, in `message_metadata` and in the messages' headers.
-3. In Kafbat UI, compare the headers of Ben's messages on `payments-responses` with another customer's. What is missing, and what is still there?
+3. In Kafbat UI, compare the headers of Ben's messages with another customer's, on each topic his purchase used. On which topic do they differ? What is missing, and what is still there?
 4. Ask Tempo a question no dashboard answers: find every span of Ben's, across all his traces, with one query.
 
 On RabbitMQ, consumed messages aren't kept, so you can't read their headers afterwards. Compare the parents of the consumer spans in Tempo instead.

@@ -21,12 +21,23 @@ public class MessageRouter {
 
             if (!registration.matches().test(message)) continue;
 
-            var route = registration.route().apply(message);
+            var route = routeOf(registration, message);
             if (target == null) target = route.target();
             if (key == null) key = route.key();
         }
 
         return new RoutingTarget(target, key);
+    }
+
+    private static MessageRoutes.Route routeOf(MessageRoutes.Registration registration, Object message) {
+        try {
+            return registration.route().apply(message);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException(
+                    "Message %s can't be routed: %s"
+                            .formatted(message.getClass().getSimpleName(), e.getMessage()),
+                    e);
+        }
     }
 
     public RoutingTarget declaredRouteFor(Object message, Set<String> declaredChannels) {

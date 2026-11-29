@@ -109,8 +109,14 @@ public abstract class DeliveryGuaranteesScenarioTests extends ScenarioSpecificat
                         outcome -> assertThat(eventsOf(purchaseDuringTheOutage, "OrderPlaced"))
                                 .isEmpty());
 
-        given().when(attempt(payOnTheCheckoutPage(waitingPurchase.paymentId(), card)))
-                .then(expectResponse(INTERNAL_SERVER_ERROR), expectFailed("shopping-carts-external"));
+        try (var servletErrors = CapturedLogs.keptFromTheConsole("org.apache.catalina.core.ContainerBase")) {
+            given().when(attempt(payOnTheCheckoutPage(waitingPurchase.paymentId(), card)))
+                    .then(
+                            expectResponse(INTERNAL_SERVER_ERROR),
+                            expectFailed("shopping-carts-external"),
+                            outcome -> assertThat(servletErrors.messages())
+                                    .anyMatch(message -> message.contains("The message broker is unreachable")));
+        }
 
         given().when(switchFault("broker-unreachable", false))
                 .then(

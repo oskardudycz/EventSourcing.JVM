@@ -26,6 +26,12 @@ Start the workshop with the scenario `idempotency`:
 WORKSHOP_SCENARIO=idempotency docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=idempotency
+```
+
 | Customer | Id | Shops |
 | --- | --- | --- |
 | Chloe | `38175f0f-7049-4aba-8680-f257beb0ac19` | 30 seconds after the shopper starts: buys, pays, and the shopper sends her package |
@@ -42,7 +48,7 @@ Each case shows what the shop does with a copy of something it has already handl
 2. **A double click.** Check out a new cart. On the order page, click **Pay now**, go back, and click it again. Do you get two checkout sessions?
 3. **A late cancel.** Take a confirmed order and call `CancelOrder` in Swagger UI (<http://localhost:8080/swagger-ui/index.html>). What does it answer? Does the order stream get anything new? Why does the endpoint answer that, and not an error?
 4. **A late answer about an old payment.** Check out and don't pay. After 5 minutes the payment times out, and the order page offers **Retry payment**. Retry, pay the new payment, and then publish `PaymentFailed` on `payments-responses` with the *first* payment's id. What does the order do?
-5. **The same checkout again.** Check out a cart, then publish its `ShoppingCartCheckedOut` again. You can copy the payload from the event's `message_data` in pgweb. How many orders do you have? What would happen if the order id were random?
+5. **The same checkout again.** Check out a cart, then publish its `ShoppingCartCheckedOut` again. You can copy the payload from the cart's record on `shopping_carts-external` in Kafbat UI: the stored event in pgweb has only the cart's id, and the message needs the products and the total too. How many orders do you have? What would happen if the order id were random?
 
 <details>
 <summary>Hint</summary>

@@ -6,6 +6,12 @@
 WORKSHOP_SCENARIO=incident-03 docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=incident-03
+```
+
 ## The ticket
 
 > **Support:** "Order pages stopped updating, for everyone. One of the last customers before it happened is `6bc99d76-9846-45b1-8ed1-d133e64c4386`."

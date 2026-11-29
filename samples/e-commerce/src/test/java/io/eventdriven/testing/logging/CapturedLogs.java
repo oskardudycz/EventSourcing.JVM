@@ -13,7 +13,9 @@ import org.apache.logging.log4j.core.config.Property;
 
 public final class CapturedLogs implements AutoCloseable {
     private final List<String> messages = new CopyOnWriteArrayList<>();
+    private final LoggerContext context;
     private final LoggerConfig loggerConfig;
+    private final LoggerConfig ownLoggerConfig;
     private final AbstractAppender appender;
 
     public CapturedLogs(Class<?> logger) {
@@ -21,18 +23,40 @@ public final class CapturedLogs implements AutoCloseable {
     }
 
     public CapturedLogs(String loggerName) {
-        loggerConfig = ((LoggerContext) LogManager.getContext(false))
-                .getConfiguration()
-                .getLoggerConfig(loggerName);
+        this(loggerName, false);
+    }
+
+    /**
+     * Captures what the loggers under {@code loggerName} log at error level, and keeps it off the console while
+     * capturing, for a test that expects those errors.
+     */
+    public static CapturedLogs keptFromTheConsole(String loggerName) {
+        return new CapturedLogs(loggerName, true);
+    }
+
+    private CapturedLogs(String loggerName, boolean keptFromTheConsole) {
+        context = (LoggerContext) LogManager.getContext(false);
+        var configuration = context.getConfiguration();
+        if (keptFromTheConsole) {
+            ownLoggerConfig = LoggerConfig.newBuilder()
+                    .withLoggerName(loggerName)
+                    .withLevel(Level.ERROR)
+                    .withAdditivity(false)
+                    .withConfig(configuration)
+                    .build();
+            configuration.addLogger(loggerName, ownLoggerConfig);
+        } else ownLoggerConfig = null;
+        loggerConfig = configuration.getLoggerConfig(loggerName);
         appender = new AbstractAppender("capture-" + UUID.randomUUID(), null, null, true, Property.EMPTY_ARRAY) {
             @Override
             public void append(LogEvent event) {
-                if (event.getLoggerName().equals(loggerName))
+                if (event.getLoggerName().startsWith(loggerName))
                     messages.add(event.getMessage().getFormattedMessage());
             }
         };
         appender.start();
         loggerConfig.addAppender(appender, Level.ALL, null);
+        context.updateLoggers();
     }
 
     public List<String> messages() {
@@ -42,6 +66,8 @@ public final class CapturedLogs implements AutoCloseable {
     @Override
     public void close() {
         loggerConfig.removeAppender(appender.getName());
+        if (ownLoggerConfig != null) context.getConfiguration().removeLogger(ownLoggerConfig.getName());
+        context.updateLoggers();
         appender.stop();
     }
 }
