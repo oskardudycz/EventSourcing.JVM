@@ -93,6 +93,20 @@ public class ShopperTests {
             return orderOf(purchase).path("progress").asString();
         }
 
+        protected Optional<String> answeredProgressOf(Purchase purchase) {
+            var result = restTestClient
+                    .get()
+                    .uri("/customers/{customerId}/orders/{orderId}", purchase.customerId(), purchase.orderTail())
+                    .exchange()
+                    .returnResult(String.class);
+
+            return result.getStatus().is2xxSuccessful()
+                    ? Optional.of(json.readTree(result.getResponseBody())
+                            .path("progress")
+                            .asString())
+                    : Optional.empty();
+        }
+
         protected JsonNode orderOf(Purchase purchase) {
             var body = restTestClient
                     .get()
@@ -317,7 +331,7 @@ public class ShopperTests {
                             shopper,
                             running -> running.purchases().stream()
                                     .anyMatch(purchase -> purchase.customer().equals("Ben")
-                                            && progressOf(purchase).equals("Completed"))))
+                                            && answeredProgressOf(purchase).equals(Optional.of("Completed")))))
                     .then(outcome -> assertThat(meters.find("http.server.requests")
                                     .tag("status", "503")
                                     .timers())
