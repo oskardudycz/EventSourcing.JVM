@@ -6,7 +6,7 @@ When a broker or another service was down in a system you work on, what happened
 
 ## Why
 
-The broker goes down for two minutes on a busy morning, and customers keep checking out. Were their orders lost? Later, one customer's order stays in **Processing**, and later still, every order page stops updating at once. Each of these follows from a promise the shop made: not to lose a message.
+One customer's order stays in **Processing** on a busy morning. Then the broker goes down for two minutes, and customers keep checking out. Were their orders lost? Later still, every order page stops updating at once. Each of these follows from a promise the shop made: not to lose a message.
 
 There are three guarantees. At-most-once loses a message rather than send it twice. [At-least-once](../README.md#at-least-once-delivery) never loses it and sometimes sends it twice. Exactly-once is very hard to get, and needs [idempotent handling](../README.md#idempotent-handling) anyway. "Outbox and Inbox patterns are must-haves for getting at-least once or exactly-once delivery" (see [outbox pattern](../README.md#outbox-pattern); [Outbox, Inbox patterns and delivery guarantees explained](https://event-driven.io/en/outbox_inbox_patterns_and_delivery_guarantees_explained/)). Keeping the promise has costs: a reader that can't handle a message has to retry it, set it aside or wait, and each choice leaves someone waiting. This exercise asks which promise the shop keeps where, and who pays for it.
 
@@ -38,7 +38,7 @@ Or, with a JDK, run the shop and the shopper from your local code, next to the s
 | Eva | `3226d3c1-81d0-41bf-b7af-72f0adbfef2b` | 90 seconds after the shopper starts: buys and pays |
 | Finn | `d71184be-e623-4535-a812-00c73266270d` | 3 minutes after the shopper starts, and again every 2 minutes: buys, pays, and the shopper sends his package |
 
-Go through the tasks in this order. Dan and Eva shop at their moments. Then turn on the broker outage on the Developer tools page (<http://localhost:8080/developer-tools>). Turn on Finn's fault only after the outage, because it stops the order statuses of everyone after him.
+Go through the tasks in this order. Dan and Eva shop at their moments: do Dan's task, then Eva's, which has a deadline. Then turn on the broker outage on the Developer tools page (<http://localhost:8080/developer-tools>). Turn on Finn's fault only after the outage, because it stops the order statuses of everyone after him.
 
 ## Tasks
 
@@ -63,7 +63,27 @@ Compare the times of the two forward spans with the time of the error in Loki.
 
 </details>
 
-### 2. The broker is unreachable
+### 2. Eva's reservation ends in a dead letter
+
+This task shows retries and [dead letters](../README.md#dead-letter).
+
+Eva checks out and pays. Her order stays in **Processing**. The provider holds her money for 10 minutes after she pays, so you have until about 11 minutes after the shopper started.
+
+1. Find the `ReserveStock` of Eva's order on `shipments-requests` in Tempo. How many times was it handled, and how long apart?
+2. Where did the message go after the last attempt? Find it in Kafbat UI on `shipments-requests-dlt`, or in the RabbitMQ management UI in `shipments-requests-dlq`. What does it say about the reason?
+3. Which alert fired?
+4. Turn Eva's fault ("The warehouse's stock check fails for Eva") off on the Developer tools page. Then publish the dead-lettered `ReserveStock` again in Springwolf UI, with the payload from the dead letter. What happens to her order? Then send her package on the Sandbox warehouse page (<http://localhost:8080/sandbox/warehouse>).
+5. What happens to an order like hers when nobody sends the message again within the 10 minutes? Look at her payment's events, or at another order whose time ran out.
+6. Explain what fixed it. When is a dead letter the right place for a message, and when isn't it?
+
+<details>
+<summary>Hint</summary>
+
+On Kafka, the dead letter's headers start with `kafka_dlt-`. On RabbitMQ, read the message with **Get messages** and look at `x-death`.
+
+</details>
+
+### 3. The broker is unreachable
 
 This task shows what happens to the events while the broker is down.
 
@@ -82,25 +102,6 @@ You can also stop the real broker for a minute, with `docker compose stop kafka`
 <summary>Hint</summary>
 
 Compare each forwarder's `last_processed_position` with `last_position_in_store`. Which one grows while the broker is down?
-
-</details>
-
-### 3. Eva's reservation ends in a dead letter
-
-This task shows retries and [dead letters](../README.md#dead-letter).
-
-Eva checks out and pays. Her order stays in **Processing**.
-
-1. Find the `ReserveStock` of Eva's order on `shipments-requests` in Tempo. How many times was it handled, and how long apart?
-2. Where did the message go after the last attempt? Find it in Kafbat UI on `shipments-requests-dlt`, or in the RabbitMQ management UI in `shipments-requests-dlq`. What does it say about the reason?
-3. Which alert fired?
-4. Turn Eva's fault ("The warehouse's stock check fails for Eva") off on the Developer tools page. Then publish the dead-lettered `ReserveStock` again in Springwolf UI, with the payload from the dead letter. What happens to her order?
-5. Explain what fixed it. When is a dead letter the right place for a message, and when isn't it?
-
-<details>
-<summary>Hint</summary>
-
-On Kafka, the dead letter's headers start with `kafka_dlt-`. On RabbitMQ, read the message with **Get messages** and look at `x-death`.
 
 </details>
 
@@ -134,8 +135,8 @@ Answer it from task 4: what stopped, on which event, and what makes it go again.
 For each task, ask the agent the question and check its claims:
 
 - *"Why did Dan's `PaymentAuthorized` come twice?"*
-- *"Why don't orders appear?"*, while the broker is unreachable, and again after it.
 - *"What happened to Eva's order?"*
+- *"Why don't orders appear?"*, while the broker is unreachable, and again after it.
 - *"Why did the order statuses stop?"*
 
 Compare its answers with what you found: for each claim, did it name the span, row, message or log line behind it?
