@@ -10,7 +10,7 @@ These instructions are for helping workshop attendees diagnose the running shop.
 - If no tool shows it, say so, and say what would show it. Don't fill the gap with what the code usually does.
 - An HTTP request starts a new trace and a new correlation id. A command from outside the shop, such as the sandbox provider's or warehouse's answer or a worker's timeout, takes over the trace and the correlation id of the last event in the stream it changes. So the events it causes join that stream's flow, and its own trace holds only the request.
 - Commands aren't stored. Their ids are on the spans (`messaging.message.id`, `messaging.message.correlation_id`, `messaging.message.causation_id`), not in the database.
-- Every server below is read-only. Don't try to change data. When a message has to be sent again, tell the person to do it in Springwolf UI (<http://localhost:8080/springwolf/asyncapi-ui.html>).
+- Every server below is read-only. Don't try to change data. When a message has to be sent again, tell the person to do it in Springwolf UI (<http://localhost:8080/springwolf/asyncapi-ui.html>), with the message's `correlationId`, `causationId` and `customerId` in its headers, so it joins the flow it belongs to.
 - While you diagnose, don't read `src/main/java/io/eventdriven/ecommerce/workshop/Scenarios.java`. It names the faults of the exercises, so reading it spoils them. Diagnose from what the running shop shows.
 
 ## Where the documentation is
