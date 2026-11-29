@@ -6,7 +6,7 @@ When a broker or another service was down in a system you work on, what happened
 
 ## Why
 
-The broker goes down for three minutes on a busy morning, and customers keep checking out. Were their orders lost? Later, one customer's order stays in **Processing**, and later still, every order page stops updating at once. Each of these follows from a promise the shop made: not to lose a message.
+The broker goes down for two minutes on a busy morning, and customers keep checking out. Were their orders lost? Later, one customer's order stays in **Processing**, and later still, every order page stops updating at once. Each of these follows from a promise the shop made: not to lose a message.
 
 There are three guarantees. At-most-once loses a message rather than send it twice. [At-least-once](../README.md#at-least-once-delivery) never loses it and sometimes sends it twice. Exactly-once is very hard to get, and needs [idempotent handling](../README.md#idempotent-handling) anyway. "Outbox and Inbox patterns are must-haves for getting at-least once or exactly-once delivery" (see [outbox pattern](../README.md#outbox-pattern); [Outbox, Inbox patterns and delivery guarantees explained](https://event-driven.io/en/outbox_inbox_patterns_and_delivery_guarantees_explained/)). Keeping the promise has costs: a reader that can't handle a message has to retry it, set it aside or wait, and each choice leaves someone waiting. This exercise asks which promise the shop keeps where, and who pays for it.
 
@@ -67,13 +67,13 @@ Compare the times of the two forward spans with the time of the error in Loki.
 
 This task shows what happens to the events while the broker is down.
 
-Turn on "The message broker is unreachable for 3 minutes" on the Developer tools page. Keep shopping while it's on: check out, and try to pay an order you checked out before.
+Turn on "The message broker is unreachable for 2 minutes" on the Developer tools page. Keep shopping while it's on: check out, and try to pay an order you checked out before.
 
 1. Can you check out? Does your order appear? What happens when you pay on the sandbox page?
 2. Watch **Subscription lag** on the **Purchases** dashboard and the alert **Views falling behind** (Grafana › **Alerting**). Which subscriptions fall behind?
 3. Find the publish errors in Loki.
 4. In pgweb, are your checkout's events in `messages`? Run the saved query "Subscription checkpoints" twice, a minute apart. Which checkpoints move, which don't?
-5. Turn the switch off, or wait for the 3 minutes to end. What happens to the orders that waited?
+5. Turn the switch off, or wait for the 2 minutes to end. What happens to the orders that waited?
 6. Was any event lost? Where were the events while the broker was down, and what shows it?
 
 You can also stop the real broker for a minute, with `docker compose stop kafka` (or `rabbitmq`) and then `docker compose start kafka`. Compare the errors in the logs with the switch's.
@@ -146,7 +146,7 @@ Agree in your group:
 
 - for each task: whether anything needs to change, what shows it, and who waited while the shop kept its promise not to lose a message;
 - when a dead letter is the right place for a message, and when the reader should stop and wait instead;
-- in a system you work on: where would your messages wait if the broker were down for three minutes?
+- in a system you work on: where would your messages wait if the broker were down for two minutes?
 
 ## Solution
 
