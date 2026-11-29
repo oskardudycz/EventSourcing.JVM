@@ -1,6 +1,6 @@
 # Exercise 4: Delivery guarantees, the solution
 
-Words from the kit's list used here: [at-least-once delivery](../README.md#at-least-once-delivery), [idempotent handling](../README.md#idempotent-handling), [outbox pattern](../README.md#outbox-pattern), [store subscription and checkpoint](../README.md#store-subscription-and-checkpoint), [dead letter](../README.md#dead-letter), [revision and global position](../README.md#revision-and-global-position).
+Words from the kit's list used here: [at-least-once delivery](../README.md#at-least-once-delivery), [idempotent handling](../README.md#idempotent-handling), [outbox pattern](../README.md#outbox-pattern), [store subscription and checkpoint](../README.md#store-subscription-and-checkpoint), [dead letter](../README.md#dead-letter), [revision and global position](../README.md#revision-and-global-position), [correlation id and causation id](../README.md#correlation-id-and-causation-id).
 
 ## 1. Dan's authorization comes twice
 
@@ -19,7 +19,7 @@ In the code: the handler and the checkpoint share one transaction in [Subscripti
 
 Read more: [Checkpointing the message processing](https://event-driven.io/en/checkpointing_message_processing/), on why a crash between the work and the checkpoint repeats the work, and [Outbox, Inbox patterns and delivery guarantees explained](https://event-driven.io/en/outbox_inbox_patterns_and_delivery_guarantees_explained/), on the three guarantees.
 
-## 2. Eva's reservation ends in a dead letter
+## 2. Eva's order stays in Processing
 
 **What you find**
 
@@ -27,7 +27,8 @@ Read more: [Checkpointing the message processing](https://event-driven.io/en/che
 - After the last try, it went to `shipments-requests-dlt` on Kafka, with the error message in the `kafka_dlt-exception-message` header. On RabbitMQ, it is in `shipments-requests-dlq`, and only its `x-death` header says what happened: rejected, from which queue, and how many times. RabbitMQ doesn't keep the error message.
 - The alert **Dead letters** fired at once. Eva's order stays in **Processing**: she paid, but nobody reserved her products.
 - After you turn the fault off and publish the same `ReserveStock` again, the stock is reserved, and her order is confirmed. After you send her package, the payment is captured, and her order completes.
-- If the 10 minutes after her payment pass first, the provider's hold ends. The payment records `PaymentAuthorizationExpired`, the order records `OrderPaymentFailed` and `OrderCanceled`, and the shipment releases the stock. The same happens when her order was confirmed but nobody sent her package in time. Publishing `ReserveStock` after that changes nothing: the order is already canceled.
+- The events that your publish caused carry Eva's correlation id and her customer id, taken from the headers you gave. The trace is a new one, started by your request to Springwolf. Without the headers, Springwolf UI publishes the message as a new request with a new correlation id and no customer. The events after it, up to her completed order, would take those over, so a search by her correlation id or her customer id wouldn't find the end of her purchase. Whoever sends a dead letter again is part of the flow, and has to give the message the ids of the flow it belongs to.
+- If the 10 minutes after her payment pass first, the provider's hold ends. The payment records `PaymentAuthorizationExpired`, the order records `OrderPaymentFailed` and `OrderCanceled`, and the shipment releases the stock. The same happens to your own order when nobody sends its package in time. Publishing `ReserveStock` after that changes nothing: the order is already canceled.
 
 **Does anything need to change?**
 
@@ -42,10 +43,10 @@ Read more: [Requeuing Roulette in Event-Driven Architecture and Messaging](https
 **What you find**
 
 - **You can check out.** The cart stores `ShoppingCartCheckedOut` in the event store, which doesn't need the broker. But the order doesn't appear: the store subscription `shopping-carts-external` can't send the event to the orders module. Paying on the sandbox page fails, because the provider's confirmation goes over the broker, and the page shows an error.
-- **Subscription lag** grows for the subscriptions that send to the broker, such as `shopping-carts-external`. After a minute, the alert **Views falling behind** fires and names them.
+- **Subscription lag** grows for `shopping-carts-external`, the store subscription that sends the carts' events to the broker. The other `*-external` subscriptions have little to send: while no checkout reaches the orders module, no order is placed, and no payment or shipment starts. After a minute, the alert **Views falling behind** fires and names them.
 - Loki shows the errors from sending, and each subscription's "failed; it continues from its checkpoint".
 - `messages` has your `ShoppingCartCheckedOut`. When you run "Subscription checkpoints" twice, a minute apart, those subscriptions' `last_processed_position` stays the same, while `last_position_in_store` grows with every checkout.
-- When the outage ends, the subscriptions continue from their checkpoints and send everything that waited. The waiting orders are placed, and the lag goes down.
+- When the outage ends, the subscriptions continue from their checkpoints and send everything that waited. The waiting orders are placed, and the lag goes down. An order's `placedAt` is when the orders module placed it, after the outage, not when you checked out: the checkout is in the cart's `ShoppingCartCheckedOut`.
 - If you stop the real broker with `docker compose stop kafka`, the Kafka client's own error shows in the logs: sending fails after 4 seconds, with "Expiring 1 record(s) for <topic>-<partition>:4000 ms has passed since batch creation". The consumers losing their connection doesn't show, because the client logs it as a warning, and the shop logs only the errors of its libraries. When the broker is back, the orders are placed the same way.
 
 **Why nothing was lost**
@@ -58,8 +59,8 @@ The sample's README explains it in [Delivering messages reliably](../../README.m
 
 **What you find**
 
-- Your new order's page stays at "Your order is being placed", and `OrderStatus` answers `503` with `Retry-After`. The order statuses stopped updating, for everyone after Finn.
-- **Subscription lag** grows for `order-statuses`, **Views falling behind** fires for it, and Loki shows its error after each retry.
+- Your new order's page stays at "Your order is being placed", and `OrderStatus` answers `503` with `Retry-After`. The order statuses stopped updating, for everyone after Finn. Your list of orders does show the new order: it's another view, `customer_order`, fed by its own subscription, `customer-orders`. Only the order statuses stopped.
+- **Subscription lag** grows for `order-statuses`, **Views falling behind** fires for it, and Loki shows its error after each retry. The log line "is failed on the event at Checkpoint[…]" names the position of the event it waits on, Finn's; the checkpoint stored in `processor_checkpoints` is the position before it.
 - The `order-statuses` checkpoint stays just before Finn's event. A subscription reads events in the order of `(transaction_id, global_position)`, and the first event after the checkpoint in that order is Finn's `OrderConfirmed`. This query finds it:
 
   ```sql

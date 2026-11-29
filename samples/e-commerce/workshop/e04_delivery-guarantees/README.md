@@ -49,9 +49,9 @@ This task shows at-least-once delivery.
 Dan pays, and everything looks normal: his order completes.
 
 1. Find Dan's `PaymentAuthorized` on `payments-responses` in Kafbat UI. How many records are there, and with which `messageId`?
-2. Find the error in Loki (Grafana › **Explore** › Loki), for example with `{service_name="e-commerce"} |= "payments-external"`. What failed, and what did the subscription do next?
-3. Find the `forward PaymentExternalEventForwarder` spans of Dan's payment in Tempo. Did they fail?
-4. Did the orders module record the authorization twice? Check the order stream.
+2. Find the error in Loki (Grafana › **Explore** › Loki), for example with `{service_name="e-commerce"} |= "failed"`. What failed, and what did the subscription do next?
+3. Find the `forward PaymentExternalEventForwarder` spans of Dan's payment in Tempo, with `{ name = "forward PaymentExternalEventForwarder" && span.customerId = "91f764fc-d6d1-4d77-8778-cea8806936de" }`. Did they fail?
+4. Did the orders module record the authorization twice? Check the order stream, and the stream versions before and after on the `command.handle` spans of its `RecordOrderPaymentAuthorization` commands.
 5. Explain why the message went out twice. Did it do any harm, and what shows it?
 
 On RabbitMQ, look in Tempo for two `handle PaymentAuthorized` spans of Dan's order with one `messaging.message.id`, instead of the records.
@@ -63,7 +63,7 @@ Compare the times of the two forward spans with the time of the error in Loki.
 
 </details>
 
-### 2. Eva's reservation ends in a dead letter
+### 2. Eva's order stays in Processing
 
 This task shows retries and [dead letters](../README.md#dead-letter).
 
@@ -72,9 +72,10 @@ Eva checks out and pays. Her order stays in **Processing**. The provider holds h
 1. Find the `ReserveStock` of Eva's order on `shipments-requests` in Tempo. How many times was it handled, and how long apart?
 2. Where did the message go after the last attempt? Find it in Kafbat UI on `shipments-requests-dlt`, or in the RabbitMQ management UI in `shipments-requests-dlq`. What does it say about the reason?
 3. Which alert fired?
-4. Turn Eva's fault ("The warehouse's stock check fails for Eva") off on the Developer tools page. Then publish the dead-lettered `ReserveStock` again in Springwolf UI, with the payload from the dead letter. What happens to her order? Then send her package on the Sandbox warehouse page (<http://localhost:8080/sandbox/warehouse>).
-5. What happens to an order like hers when nobody sends the message again within the 10 minutes? Look at her payment's events, or at another order whose time ran out.
-6. Explain what fixed it. When is a dead letter the right place for a message, and when isn't it?
+4. Turn Eva's fault ("The warehouse's stock check fails for Eva") off on the Developer tools page. Then publish the dead-lettered `ReserveStock` again in Springwolf UI, with the payload from the dead letter, and its `correlationId`, `causationId` and `customerId` in Springwolf's headers. On Kafka, they are headers of the dead letter; on RabbitMQ, they are in its `baggage` header. What happens to her order? Then send her package on the Sandbox warehouse page (<http://localhost:8080/sandbox/warehouse>).
+5. Look at the events and the trace that your publish caused. Which [correlation id](../README.md#correlation-id-and-causation-id) and customer id do they carry, compared with her earlier events? What would they carry if you had left the headers out?
+6. What happens to an order like hers when nobody acts within the 10 minutes? To see it, pay an order of your own, don't send its package, and read its payment's and order's events 10 minutes later.
+7. Explain what fixed it. When is a dead letter the right place for a message, and when isn't it?
 
 <details>
 <summary>Hint</summary>
@@ -90,10 +91,10 @@ This task shows what happens to the events while the broker is down.
 Turn on "The message broker is unreachable for 2 minutes" on the Developer tools page. Keep shopping while it's on: check out, and try to pay an order you checked out before.
 
 1. Can you check out? Does your order appear? What happens when you pay on the sandbox page?
-2. Watch **Subscription lag** on the **Purchases** dashboard and the alert **Views falling behind** (Grafana › **Alerting**). Which subscriptions fall behind?
+2. Watch **Subscription lag** on the **Purchases** dashboard and the alert **Views falling behind** (Grafana › **Alerting**). Which subscriptions fall behind, and why only those?
 3. Find the publish errors in Loki.
 4. In pgweb, are your checkout's events in `messages`? Run the saved query "Subscription checkpoints" twice, a minute apart. Which checkpoints move, which don't?
-5. Turn the switch off, or wait for the 2 minutes to end. What happens to the orders that waited?
+5. Turn the switch off, or wait for the 2 minutes to end. What happens to the orders that waited? Compare an order's `placedAt` with the time you checked out.
 6. Was any event lost? Where were the events while the broker was down, and what shows it?
 
 You can also stop the real broker for a minute, with `docker compose stop kafka` (or `rabbitmq`) and then `docker compose start kafka`. Compare the errors in the logs with the switch's.
@@ -101,7 +102,7 @@ You can also stop the real broker for a minute, with `docker compose stop kafka`
 <details>
 <summary>Hint</summary>
 
-Compare each forwarder's `last_processed_position` with `last_position_in_store`. Which one grows while the broker is down?
+In the saved query's result, compare each store subscription's `last_processed_position` with `last_position_in_store`. The subscriptions named `*-external` send a module's events to the broker.
 
 </details>
 
@@ -111,7 +112,7 @@ This task shows what a [store subscription](../README.md#store-subscription-and-
 
 After the outage, turn on "Writing Finn's confirmed order to the order statuses fails" on the Developer tools page. Wait for Finn's next purchase, and keep buying yourself.
 
-1. Check your new order's page. What does it say? Call `OrderStatus` in Swagger UI too.
+1. Check your new order's page. What does it say? Call `OrderStatus` in Swagger UI too. Does your list of orders show the new order?
 2. Which subscription falls behind on **Subscription lag**, and which alert fires? What does Loki show, and how often?
 3. In pgweb, find the `order-statuses` checkpoint, and the first event after it. A subscription reads events in `(transaction_id, global_position)` order ([global position](../README.md#revision-and-global-position)). Whose event is it?
 4. Turn the fault off. What happens to the order statuses?
