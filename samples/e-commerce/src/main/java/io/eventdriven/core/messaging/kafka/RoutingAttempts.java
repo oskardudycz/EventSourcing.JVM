@@ -67,7 +67,7 @@ final class RoutingAttempts {
     }
 
     synchronized List<Failed> failuresAfter(long failedAttemptsBefore) {
-        if (failedAttempts <= failedAttemptsBefore) return List.of();
+        if (failedAttempts - failedAttemptsBefore < failedAfterAttempts) return List.of();
 
         return failing.entrySet().stream()
                 .filter(entry -> entry.getValue().attempts() >= failedAfterAttempts)

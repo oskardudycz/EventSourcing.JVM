@@ -561,7 +561,7 @@ public class KafkaMessageBus implements MessageBus, ConsumersPerQueue, SmartLife
     }
 
     // A consumer has caught up when its group's committed offsets reach the end offsets taken at the start of the wait,
-    // or when it failed again during the wait on a message it is failed on.
+    // or when it is failed and failed the configured attempts again during the wait.
     // Kafka has no push notification for that, so the check is retried after a short delay until the deadline.
     // One request reads the end offsets of every topic and one reads the committed offsets of every group.
     private void whenCaughtUp(

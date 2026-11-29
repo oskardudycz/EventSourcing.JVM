@@ -94,7 +94,7 @@ jobs:
           path: ./samples/e-commerce/eventcatalog/test-results
 
   publish-workshop-images:
-    name: Publish the workshop images
+    name: Build the workshop images, published on main
     needs: build-and-test-code
     runs-on: ubuntu-latest
 

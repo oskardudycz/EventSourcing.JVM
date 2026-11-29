@@ -1,14 +1,19 @@
 package io.eventdriven.ecommerce.shop;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.eventdriven.ecommerce.shop.ShopRequests.logIn;
+import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.addToCartOnPage;
+import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.cartPage;
+import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.checkOutOnPage;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests;
+import io.eventdriven.ecommerce.workshop.WorkshopRequests;
 import io.eventdriven.testing.api.ApiE2ESpecification.TestAction;
 import io.eventdriven.testing.api.ApiE2ESpecification.TestRequest;
 import io.eventdriven.testing.api.ApiE2ESpecification.TestStep;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
@@ -27,12 +32,7 @@ public class ShopVisitor {
 
     public TestStep logsInAs(String name) {
         return (TestAction) () -> {
-            var result = client.post()
-                    .uri("/shop/login")
-                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                    .body("name=" + URLEncoder.encode(name, UTF_8))
-                    .exchange()
-                    .returnResult();
+            var result = logIn(name).apply(client).exchange().returnResult();
             var cookie = result.getResponseCookies().getFirst(loginCookieName);
 
             assertThat(cookie).as("The login cookie").isNotNull();
@@ -42,20 +42,13 @@ public class ShopVisitor {
     }
 
     public TestRequest addsToCart(UUID productId) {
-        return request -> request.post()
-                .uri("/shop/customers/{customerId}/cart/items", customerId())
-                .cookie(loginCookieName, loginCookie)
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .body("productId=%s&quantity=1".formatted(productId));
+        return loggedIn(() -> addToCartOnPage(customerId(), productId, 1));
     }
 
     public TestStep checksOutOnTheCartPage(long version) {
         return (TestAction) () -> {
-            var result = client.post()
-                    .uri("/shop/customers/{customerId}/cart/checkout", customerId())
-                    .cookie(loginCookieName, loginCookie)
-                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                    .body("version=" + version)
+            var result = loggedIn(() -> checkOutOnPage(customerId(), version))
+                    .apply(client)
                     .exchange()
                     .returnResult();
             var session = result.getResponseCookies().getFirst("JSESSIONID");
@@ -65,14 +58,11 @@ public class ShopVisitor {
     }
 
     public TestRequest opensTheCartPage() {
-        return request -> request.get()
-                .uri("/shop/customers/{customerId}/cart", customerId())
-                .cookie(loginCookieName, loginCookie)
-                .cookie("JSESSIONID", sessionCookie);
+        return request -> loggedIn(() -> cartPage(customerId())).apply(request).cookie("JSESSIONID", sessionCookie);
     }
 
     public TestRequest opensTheDeveloperTools() {
-        return request -> request.get().uri("/developer-tools").cookie(loginCookieName, loginCookie);
+        return loggedIn(WorkshopRequests::developerToolsPage);
     }
 
     public TestRequest switchesTheSlowView(boolean on) {
@@ -84,11 +74,11 @@ public class ShopVisitor {
     }
 
     public TestRequest comesBack() {
-        return request -> request.get().uri("/shop").cookie(loginCookieName, loginCookie);
+        return loggedIn(ShopRequests::openShop);
     }
 
     public TestRequest opensTheirProducts() {
-        return request -> request.get().uri(productsPage).cookie(loginCookieName, loginCookie);
+        return loggedIn(() -> ShoppingCartRequests.productsPage(customerId()));
     }
 
     public UUID customerId() {
@@ -99,6 +89,10 @@ public class ShopVisitor {
 
     public String productsPage() {
         return productsPage;
+    }
+
+    private TestRequest loggedIn(Supplier<TestRequest> request) {
+        return client -> request.get().apply(client).cookie(loginCookieName, loginCookie);
     }
 
     private static String pathOf(URI location) {
