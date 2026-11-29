@@ -20,7 +20,7 @@ In every case of this exercise, nothing needs to change. What differs is what ma
 
 4. **A late answer about an old payment.** The order records nothing. It keeps the id of its current payment and ignores answers about any other. After the retry, the new payment is the current one, so a failure of the first payment changes nothing. The retry gets its own id, made from the order's id and the attempt number, so the order can tell an answer about an older attempt from an answer about the current one.
 
-   In the code: [OrderDecider.java:53](../../src/main/java/io/eventdriven/ecommerce/orders/OrderDecider.java#L53), the retry in [OrderDecider.java `retryPayment`](../../src/main/java/io/eventdriven/ecommerce/orders/OrderDecider.java#L129), and the attempt's id in [Payment.java:110-111](../../src/main/java/io/eventdriven/ecommerce/payments/Payment.java#L110-L111).
+   In the code: [OrderDecider.java:109-113](../../src/main/java/io/eventdriven/ecommerce/orders/OrderDecider.java#L109-L113), the retry in [OrderDecider.java `retryPayment`](../../src/main/java/io/eventdriven/ecommerce/orders/OrderDecider.java#L129), and the attempt's id in [Payment.java:110-111](../../src/main/java/io/eventdriven/ecommerce/payments/Payment.java#L110-L111).
 
 5. **The same checkout again.** You still have one order. The order's id comes from the cart's id, so the second `PlaceOrder` goes to the order that already exists, and an order that is already placed decides nothing. With a random order id, the copy would place a second order: a second payment request, a second stock reservation, and in the end a second package and a second charge.
 
@@ -31,7 +31,7 @@ In every case of this exercise, nothing needs to change. What differs is what ma
 **What you find**
 
 - The orders module got Chloe's `PaymentAuthorized` **twice**: two `handle PaymentAuthorized` spans with the same `messaging.message.id`. On `payments-responses`, there are two messages with the same `messageId`.
-- It handled **two** `RecordOrderPaymentAuthorization` commands. The first moved the order from version `1` to `3` and stored `OrderPaymentAuthorized` and `OrderConfirmed`. The second stayed at `3` and stored nothing.
+- It handled **two** `RecordOrderPaymentAuthorization` commands. The first stored `OrderPaymentAuthorized`, and `OrderConfirmed` too if her stock was already reserved: for example from version `0` to `1`, or from `1` to `3`. The second has the same version before and after, and stored nothing.
 - Chloe's payment stream has **one** `PaymentCaptured`. That is the charge.
 
 **Why**
