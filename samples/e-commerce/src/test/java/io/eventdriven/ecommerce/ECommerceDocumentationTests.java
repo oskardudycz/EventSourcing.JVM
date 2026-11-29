@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.eventdriven.core.messaging.MessageBus;
+import io.eventdriven.core.messaging.MessageMetadata;
 import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.ecommerce.shipments.ShipmentCommand.ConfirmPackageSent;
 import java.nio.file.Files;
@@ -507,6 +508,37 @@ public class ECommerceDocumentationTests {
                     .andExpect(status().isOk());
 
             assertThat(published).contains(new ConfirmPackageSent(shipmentId, "DHL", "123"));
+        }
+
+        @Test
+        public void aMessagePublishedFromTheUiKeepsTheIdsGivenInItsHeaders() throws Exception {
+            var shipmentId = Shipment.Id.of(UUID.randomUUID());
+            var correlationId = UUID.randomUUID().toString();
+            var causationId = UUID.randomUUID().toString();
+            var customerId = UUID.randomUUID().toString();
+            var metadata = new ArrayList<MessageMetadata>();
+            messageBus.use(envelope -> {
+                if (envelope.message() instanceof ConfirmPackageSent sent
+                        && sent.shipmentId().equals(shipmentId)) metadata.add(envelope.metadata());
+            });
+
+            mvc.perform(post("/springwolf/plugin/x-in-memory/publish")
+                            .param("topic", "shipments-internal")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+              {
+                "type": "io.eventdriven.ecommerce.shipments.ShipmentCommand.ConfirmPackageSent",
+                "payload": "{\\"shipmentId\\": \\"%s\\", \\"carrier\\": \\"DHL\\", \\"trackingNumber\\": \\"123\\"}",
+                "headers": {"correlationId": "%s", "causationId": "%s", "customerId": "%s"}
+              }
+              """.formatted(shipmentId, correlationId, causationId, customerId)))
+                    .andExpect(status().isOk());
+
+            assertThat(metadata).singleElement().satisfies(published -> {
+                assertThat(published.correlationId()).isEqualTo(correlationId);
+                assertThat(published.causationId()).isEqualTo(causationId);
+                assertThat(published.customerId()).isEqualTo(customerId);
+            });
         }
 
         @Test

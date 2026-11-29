@@ -11,6 +11,7 @@ import io.eventdriven.core.documentation.ModuleOperations;
 import io.eventdriven.core.documentation.NestedRecordPayloadCreator;
 import io.eventdriven.core.documentation.QueueBindingDescriptions;
 import io.eventdriven.core.messaging.MessageBus;
+import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.core.messaging.MessageQueue;
 import io.eventdriven.ecommerce.orders.OrderCommand;
 import io.eventdriven.ecommerce.orders.OrderFacade;
@@ -88,7 +89,7 @@ public class ECommerceDocumentationConfig {
 
     @Bean
     InMemoryPublishingController inMemoryPublishingController(
-            PublishingPayloadCreator publishingPayloadCreator, MessageBus messageBus) {
-        return new InMemoryPublishingController(publishingPayloadCreator, messageBus);
+            PublishingPayloadCreator publishingPayloadCreator, MessageBus messageBus, MessageContext messageContext) {
+        return new InMemoryPublishingController(publishingPayloadCreator, messageBus, messageContext);
     }
 }

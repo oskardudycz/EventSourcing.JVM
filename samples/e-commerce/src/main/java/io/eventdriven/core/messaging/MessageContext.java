@@ -111,8 +111,13 @@ public class MessageContext {
     }
 
     public Scope publishing(MessageValues values) {
-        var scope = baggageScope(values.correlationId(), values.causationId());
-        var customer = customerScope(values.customerId());
+        return publishing(values.correlationId(), values.causationId(), values.customerId());
+    }
+
+    /** Gives the messages published in the scope these ids, so they join the flow the ids belong to. */
+    public Scope publishing(String correlationId, String causationId, @Nullable String customerId) {
+        var scope = baggageScope(correlationId, causationId);
+        var customer = customerScope(customerId);
 
         return () -> {
             customer.close();
