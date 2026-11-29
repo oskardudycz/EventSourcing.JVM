@@ -121,13 +121,15 @@ final class PostgreSQLSubscription {
     private void handle(MessageEnvelope<Object> envelope) {
         var metadata = envelope.metadata();
 
-        try (var _ = context.handling(
-                "handle %s".formatted(envelope.message().getClass().getSimpleName()), metadata)) {
-            checkpoints.handle(
-                    name,
-                    metadata.stream().transactionId(),
-                    metadata.stream().logPosition(),
-                    () -> handler.accept(envelope));
+        try {
+            context.handle(
+                    "handle %s".formatted(envelope.message().getClass().getSimpleName()),
+                    metadata,
+                    () -> checkpoints.handle(
+                            name,
+                            metadata.stream().transactionId(),
+                            metadata.stream().logPosition(),
+                            () -> handler.accept(envelope)));
         } finally {
             EventStoreObservations.delivered(context, name, metadata);
         }

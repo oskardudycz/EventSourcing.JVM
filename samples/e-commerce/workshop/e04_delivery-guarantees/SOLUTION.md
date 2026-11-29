@@ -8,7 +8,7 @@ Words from the kit's list used here: [at-least-once delivery](../README.md#at-le
 
 - `payments-responses` has **two** messages of Dan's `PaymentAuthorized`, with the **same** `messageId`.
 - Loki shows "Subscription 'payments-external' failed; it continues from its checkpoint in … ms". The store subscription `payments-external` reads the payment module's events and sends its answers to the other modules. It had already sent Dan's `PaymentAuthorized` when its transaction failed, before it could save its checkpoint. So it read the same event again from its old checkpoint, and sent it again.
-- Both `forward PaymentExternalEventForwarder` spans succeeded. The failure isn't in a span, only in the log, because it happened after the handler, when the transaction was committed.
+- Both `forward PaymentExternalEventForwarder` spans succeeded. The failure came after the handler, when the transaction was committed. The store subscription's `handle PaymentAuthorized` span, the parent of the first forward span, has the error, and the log says what the subscription did next.
 - The orders module handled two `RecordOrderPaymentAuthorization` commands. The first stored `OrderPaymentAuthorized`, and `OrderConfirmed` too if his stock was already reserved: for example from version `0` to `1`, or from `1` to `3`. The second has the same version before and after, and stored nothing.
 
 **Why it did no harm**
@@ -96,7 +96,7 @@ For the four tasks: Dan's copy, Eva's dead letter and the outage need no change 
 
 **Why Dan's `PaymentAuthorized` came twice.** The `grafana` server shows the `payments-external` error in Loki. The `postgres` server shows that subscription's checkpoint. On Kafka, the `kafbat` server shows the two messages with one `messageId`. On RabbitMQ, the `grafana` server shows two spans that took the same message from the queue.
 
-Check its answer against this fact: both forward spans succeeded. The failure came after them, when the transaction was committed, and only the log shows it.
+Check its answer against this fact: both forward spans succeeded. The failure came after them, when the transaction was committed, and the `handle PaymentAuthorized` span around the first one shows it.
 
 **What happened to Eva's order.** On Kafka, the `kafbat` server reads the dead letter on `shipments-requests-dlt`, with the error message in its header. On RabbitMQ, the `rabbitmq` server reads it from `shipments-requests-dlq`, where only `x-death` says it was rejected, not why.
 

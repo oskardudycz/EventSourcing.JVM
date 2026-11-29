@@ -68,9 +68,8 @@ public class InMemoryMessageBusValuesTests {
                 "m-1", "m-1", "m-1", null, null, null, new MessageSource.InStream("Stream-1", 0, 0, 0, Instant.EPOCH));
 
         for (var delivery = 0; delivery < 2; delivery++)
-            try (var _ = tracing.messageContext().handling("handle First", legacyEvent)) {
-                messageBus.publish(List.of(new First("a")));
-            }
+            tracing.messageContext()
+                    .handle("handle First", legacyEvent, () -> messageBus.publish(List.of(new First("a"))));
 
         assertThat(messageIds).hasSize(2).doesNotContain("m-1");
         assertThat(messageIds.get(0)).isEqualTo(messageIds.get(1));

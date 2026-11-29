@@ -22,6 +22,8 @@ import io.eventdriven.testing.tracing.InMemorySpansConfiguration;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.Tracer;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.sdk.trace.data.EventData;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -139,6 +141,39 @@ public class KafkaMessageBusFailureTests {
         assertThat(attempts).hasValue(2);
         assertThat(KafkaTopics.recordsOf(bootstrapServers, billing + "-dlt")).isEmpty();
         assertThat(deadLettered()).isZero();
+    }
+
+    @Test
+    public void theHandlingSpanOfAFailedAttemptShowsTheError() {
+        var attempts = new AtomicInteger();
+        messageBus.subscribe(billing, PaymentReceived.class, message -> {
+            if (attempts.incrementAndGet() == 1) throw new IllegalStateException("Payment gateway unavailable");
+            messages.catchMessage(message);
+        });
+        var publisherSpan = tracer.nextSpan().name("publisher").start();
+
+        try (var _ = tracer.withSpan(publisherSpan)) {
+            messageBus.publish(List.of(new PaymentReceived("payment-1")));
+        } finally {
+            publisherSpan.end();
+        }
+
+        messageBus.whenCaughtUp();
+        messages.shouldReceiveSingleEvent(new PaymentReceived("payment-1"));
+        await().atMost(Duration.ofSeconds(30))
+                .untilAsserted(() -> assertThat(spans.getFinishedSpanItems())
+                        .filteredOn(span -> span.getName().equals("handle PaymentReceived"))
+                        .filteredOn(span ->
+                                span.getTraceId().equals(publisherSpan.context().traceId()))
+                        .satisfiesExactlyInAnyOrder(
+                                span -> {
+                                    assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+                                    assertThat(span.getEvents())
+                                            .extracting(EventData::getName)
+                                            .contains("exception");
+                                },
+                                span -> assertThat(span.getStatus().getStatusCode())
+                                        .isEqualTo(StatusCode.UNSET)));
     }
 
     @Test
