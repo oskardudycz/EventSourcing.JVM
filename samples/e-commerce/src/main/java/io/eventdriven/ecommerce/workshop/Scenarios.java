@@ -110,10 +110,10 @@ public final class Scenarios {
                                                 idOf(dan))))),
                                 new ScenarioFault(
                                         "broker-unreachable",
-                                        "The message broker is unreachable for 3 minutes",
+                                        "The message broker is unreachable for 2 minutes",
                                         OffAtStart,
                                         new OnTheBus(new FailEveryPublish(
-                                                MessageMatch.everyMessage(), Duration.ofMinutes(3)))),
+                                                MessageMatch.everyMessage(), Duration.ofMinutes(2)))),
                                 new ScenarioFault(
                                         "eva-stock-check-fails",
                                         "The warehouse's stock check fails for Eva",

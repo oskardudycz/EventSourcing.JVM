@@ -142,7 +142,7 @@ public class DeveloperToolsTests {
                             OK,
                             htmlContaining(
                                     "delivery-guarantees",
-                                    "The message broker is unreachable for 3 minutes",
+                                    "The message broker is unreachable for 2 minutes",
                                     "The warehouse&#39;s stock check fails for Eva",
                                     "Writing Finn&#39;s confirmed order to the order statuses fails",
                                     "Switch off")));
