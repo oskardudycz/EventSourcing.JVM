@@ -51,7 +51,7 @@ This task shows what happens when two tabs change one cart.
 <details>
 <summary>Hint</summary>
 
-Read your cart's stream in pgweb before and after, with `stream_position`. Then look at what the checkout form sent along with the request.
+Read your cart's stream in pgweb before and after, with `stream_position`, which starts at 0. Then look at what the checkout form sent along with the request.
 
 </details>
 
@@ -62,7 +62,13 @@ This task shows how a client of the web API learns which version it read, and wh
 In Swagger UI (<http://localhost:8080/swagger-ui/index.html>):
 
 1. Read your current cart, and note the response headers.
-2. Add a product. Which `ETag` does the add answer? Read the cart right after it: does the read answer the same? Read it once more, with the value from step 1 in `If-None-Match`.
+2. Add a product. Which `ETag` does the add answer? Read the cart right after it: does the read answer the same? In Swagger UI a read comes a second later at best, so also add and read in one go from a terminal, with your customer id and a product id from step 1:
+
+   ```shell
+   curl -si -X POST localhost:8080/customers/<customer id>/shopping-carts/current/product-items -H 'Content-Type: application/json' -d '{"productId": "<product id>", "quantity": 1}' | grep -i etag; curl -si localhost:8080/customers/<customer id>/shopping-carts/current | grep -i etag
+   ```
+
+   Read it once more, with the value from step 1 in `If-None-Match`, and then with the add's value. What does each answer, and how long does it take?
 3. Send `RemoveProductItemFromShoppingCart` or `CheckOutShoppingCart` with the value from step 1 in `If-Match`. What does it answer, and how do you learn the current version?
 
 <details>
@@ -76,23 +82,23 @@ Compare the header value with the cart stream's last `stream_position` in pgweb.
 
 This task shows what a client sees while a view is behind, and where it waits.
 
-1. On the Developer tools page (<http://localhost:8080/developer-tools>), turn on the slow order statuses for your own customer id.
-2. Check out a cart, and as soon as the order is placed, call `OrderStatus` (`GET /customers/{customerId}/orders/{orderId}`) in Swagger UI. Call it again a few times. What does it answer, with which headers, and how long does each call take?
-3. When it answers the order, call it again with its `ETag` in `If-None-Match`. What does it answer?
+1. On the Developer tools page (<http://localhost:8080/developer-tools>), turn on the slow order statuses. It slows by 10 seconds the order statuses of the customer you're logged in as.
+2. Check out a cart, and as soon as the order is placed, call `OrderStatus` (`GET /customers/{customerId}/orders/{orderId}`) in Swagger UI. The order id is in your order page's address, after `/orders/`. Call it again a few times. What does it answer, with which headers, and how long does each call take?
+3. When it answers the order, call it again with its `ETag` in `If-None-Match`. What does it answer? Call it also for an order that doesn't exist: your order id with `-99` at the end instead of `-1`. What does that answer, and after how long?
 4. Look at your order page in the shop while the view is slow. What does it say, and does it change on its own?
-5. Watch **Subscription lag** on the **Purchases** dashboard. Which subscriptions are slowed, and why more than the order statuses?
-6. The page asks again every second too. How is that different from a client that retries as fast as it can until the order is there? What does the server do with each request?
+5. Watch **Subscription lag** on the **Purchases** dashboard. Which subscriptions are slowed besides the order statuses? What in your purchase waits because of it?
+6. The page asks again every second too. How is that different from a client that retries as fast as it can until the order is there? How long does the server hold each request, and what does it answer at the end?
 
 <details>
 <summary>Hint</summary>
 
-Time each call, and read the `Retry-After` header. For the other subscriptions, look at how the PostgreSQL event store delivers events to its subscriptions.
+Time each call, and read the `Retry-After` header. For the other subscriptions, open your checkout's trace in Tempo, and compare when each `handle OrderPlaced` span starts and ends.
 
 </details>
 
 ## The ticket
 
-> **Support:** "A customer says the shop told her 'Your cart has changed' when she checked out. Another says his order page said 'Your order is being placed' for half a minute. Are these bugs?"
+> **Support:** "A customer says the shop told her 'Your cart has changed' when she checked out. Another says his order page said 'Your order is being placed' for a while. Are these bugs?"
 
 Answer both from tasks 1 and 3: what happened, and whether anything needs to change.
 
