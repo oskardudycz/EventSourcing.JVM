@@ -67,6 +67,7 @@ import org.springframework.util.backoff.BackOff;
 
 public class RabbitMQMessageBus implements MessageBus, ConsumersPerQueue, SmartLifecycle, AutoCloseable {
     private static final Duration STOP_TIMEOUT = Duration.ofSeconds(30);
+    private static final Duration CATCH_UP_CHECK_INTERVAL = Duration.ofMillis(50);
 
     public static final String TYPE_ID = DefaultClassMapper.DEFAULT_CLASSID_FIELD_NAME;
 
@@ -223,7 +224,7 @@ public class RabbitMQMessageBus implements MessageBus, ConsumersPerQueue, SmartL
     }
 
     // Each queue has one consumer that handles its messages in order, so when a probe sent after them comes back,
-    // the messages before it are handled or dead-lettered.
+    // the messages before it are handled or dead-lettered. A queue that is no longer selected isn't waited for.
     @Override
     public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
         if (!running) return List.of();
@@ -242,10 +243,12 @@ public class RabbitMQMessageBus implements MessageBus, ConsumersPerQueue, SmartL
             }
 
             for (var probe : probes.entrySet())
-                if (!catchUpProbes
-                        .get(probe.getValue())
-                        .await(Duration.between(Instant.now(), deadline).toMillis(), TimeUnit.MILLISECONDS))
-                    throw new IllegalStateException("Queue '%s' didn't catch up in time".formatted(probe.getKey()));
+                while (which.test(probe.getKey())
+                        && !catchUpProbes
+                                .get(probe.getValue())
+                                .await(CATCH_UP_CHECK_INTERVAL.toMillis(), TimeUnit.MILLISECONDS))
+                    if (Instant.now().isAfter(deadline))
+                        throw new IllegalStateException("Queue '%s' didn't catch up in time".formatted(probe.getKey()));
 
             return List.of();
         } catch (InterruptedException e) {
