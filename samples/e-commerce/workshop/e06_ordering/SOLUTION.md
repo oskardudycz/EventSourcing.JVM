@@ -38,7 +38,7 @@ The order decides what to do with an answer, also when the answer arrives after 
 
 Nothing needs to change. The race article names when this works: "you have clear business rules for conflicts". Here the rule is clear, and releasing held money is cheap, unlike giving back money that was charged.
 
-In the code: the late answer is handled in [OrderDecider.java:53-57](../../src/main/java/io/eventdriven/ecommerce/orders/OrderDecider.java#L53-L57) and turned into `CancelPayment` in [OrderSaga.java `onOrderPaymentReleaseRequested`](../../src/main/java/io/eventdriven/ecommerce/orders/OrderSaga.java#L239). The order's id is in [Order.java:76](../../src/main/java/io/eventdriven/ecommerce/orders/Order.java#L76).
+In the code: the late answer is handled in [OrderDecider.java:53-57](../../src/main/java/io/eventdriven/ecommerce/orders/OrderDecider.java#L53-L57) and turned into `CancelPayment` in [OrderSaga.java `onOrderPaymentReleaseRequested`](../../src/main/java/io/eventdriven/ecommerce/orders/OrderSaga.java#L239). The payment's id is made from the order's id in [Order.java:76](../../src/main/java/io/eventdriven/ecommerce/orders/Order.java#L76).
 
 ## 3. Ivy's stock arrives after the cancel
 
