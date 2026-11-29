@@ -13,15 +13,10 @@ import java.util.function.Supplier;
  * API synchronous</a>.
  */
 public final class LongPolling {
-    public static final Duration DEADLINE = Duration.ofSeconds(1);
     private static final Duration DELAY = Duration.ofMillis(10);
     private static final Duration MAX_DELAY = Duration.ofMillis(50);
 
     private LongPolling() {}
-
-    public static <Document> Optional<Document> retryIfNotFound(Supplier<Optional<Document>> find) {
-        return retryIfNotFound(find, DEADLINE);
-    }
 
     public static <Document> Optional<Document> retryIfNotFound(Supplier<Optional<Document>> find, Duration deadline) {
         return retryUntil(find, document -> true, deadline);

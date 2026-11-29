@@ -94,10 +94,10 @@ Compose also starts the shopper: a program that buys in the shop, as a person do
 To pick a scenario, set `WORKSHOP_SCENARIO` when you start:
 
 ```shell
-WORKSHOP_SCENARIO=correlation docker compose --profile workshop up
+WORKSHOP_SCENARIO=observability docker compose --profile workshop up
 ```
 
-A scenario switches on its faults and brings its named customers, who shop at fixed moments with fixed ids, so the faults happen the same way on every machine. The scenarios are `tools`, `correlation`, `idempotency`, `delivery-guarantees`, `concurrency-and-consistency`, `compensation-and-deadlines`, `tests` and `incident-01` to `incident-06`. An unknown name stops the application with the list of names. **Developer tools** › **Developer tools: scenario and faults**, at <http://localhost:8080/developer-tools>, shows the running scenario and the switches of the faults that an exercise turns on or off while the workshop runs.
+A scenario switches on its faults and brings its named customers, who shop at fixed moments with fixed ids, so the faults happen the same way on every machine. The scenarios are `tools`, `observability`, `idempotency`, `delivery-guarantees`, `concurrency-and-consistency`, `ordering`, `compensation-and-deadlines`, `tests` and `incident-01` to `incident-06`. An unknown name stops the application with the list of names. **Developer tools** › **Developer tools: scenario and faults**, at <http://localhost:8080/developer-tools>, shows the running scenario and the switches of the faults that an exercise turns on or off while the workshop runs. In `ordering`, on Kafka and RabbitMQ, it also has the switch "Two consumers per queue".
 
 If a port is taken on your machine, set another one with its variable: `SHOP_PORT`, `GRAFANA_PORT`, `EVENTCATALOG_PORT`, `KAFBAT_UI_PORT`, `RABBITMQ_MANAGEMENT_PORT` and `PGWEB_PORT` for the browser tools, `POSTGRES_PORT`, `KAFKA_PORT`, `RABBITMQ_PORT`, `OTEL_GRPC_PORT` and `OTEL_HTTP_PORT` for the servers, and `GRAFANA_MCP_PORT`, `POSTGRES_MCP_PORT`, `POSTGRES_MCP_BRIDGE_PORT`, `KAFBAT_MCP_BRIDGE_PORT` and `RABBITMQ_MCP_PORT` for the MCP servers. If you change an MCP server's port, change it in your agent's config file too.
 
@@ -117,7 +117,7 @@ With a JDK, Gradle runs the application from your local code next to the same se
 ./gradlew workshop
 ```
 
-The task starts the `workshop-services` Compose profile, which has every service above except the application and the shopper, and runs the application with the `workshop` Spring profile and the shopper next to it. The shopper writes what it does to `build/workshop/shopper.log`. Add `-Pscenario=<name>` to pick a scenario, for example `./gradlew workshop -Pscenario=correlation`. Both ways use the same short deadlines, so a deadline passes within a session: a payment times out after 5 minutes, the provider holds the money for 10 minutes, a customer whose payment failed has 10 minutes to pay again, and the workers look for what is due every 15 seconds. Add `-Pbus=rabbitmq` to use RabbitMQ. The application reaches the services on `localhost`, so this way doesn't run in a dev container, where Docker is the host's Docker; use the Docker-only way there.
+The task starts the `workshop-services` Compose profile, which has every service above except the application and the shopper, and runs the application with the `workshop` Spring profile and the shopper next to it. The shopper writes what it does to `build/workshop/shopper.log`. Add `-Pscenario=<name>` to pick a scenario, for example `./gradlew workshop -Pscenario=observability`. Both ways use the same short deadlines, so a deadline passes within a session: a payment times out after 5 minutes, the provider holds the money for 10 minutes, a customer whose payment failed has 10 minutes to pay again, and the workers look for what is due every 15 seconds. Add `-Pbus=rabbitmq` to use RabbitMQ. The application reaches the services on `localhost`, so this way doesn't run in a dev container, where Docker is the host's Docker; use the Docker-only way there.
 
 When you stop the task, Spring Boot stops the services. To remove the services of either way, run `docker compose --profile workshop down`. Add `-v` to remove their data too.
 

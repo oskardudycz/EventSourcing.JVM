@@ -240,6 +240,16 @@ public class OrderSaga {
         messageBus.publish(List.of(new PaymentCommand.CancelPayment(event.paymentId())));
     }
 
+    @AsyncPublisher(
+            operation =
+                    @AsyncOperation(
+                            channelName = ShipmentsConfig.requests,
+                            payloadType = ShipmentCommand.ReleaseStock.class,
+                            description = "Puts back on sale the products reserved after the order was canceled."))
+    public void onOrderStockReleaseRequested(OrderEvent.OrderStockReleaseRequested event) {
+        messageBus.publish(List.of(new ShipmentCommand.ReleaseStock(event.shipmentId())));
+    }
+
     private static Order.PricedProductItem[] toOrderItems(ShoppingCartExternalEvent.ShoppingCartCheckedOut event) {
         return Arrays.stream(event.productItems())
                 .map(pi -> new Order.PricedProductItem(pi.productId(), pi.quantity(), pi.unitPrice()))

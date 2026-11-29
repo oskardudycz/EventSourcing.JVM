@@ -2,6 +2,7 @@ package io.eventdriven.testing.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
+import static org.awaitility.Awaitility.await;
 
 import io.eventdriven.core.eventstore.EventStore;
 import io.eventdriven.core.messaging.MessageBus;
@@ -106,6 +107,8 @@ public abstract class ApiE2ESpecification {
     public record Publish(List<Object> messages) implements TestStep {}
 
     public record Attempt(TestRequest request) implements TestStep {}
+
+    public record RepeatedUntilSuccessful(TestRequest request) implements TestStep {}
 
     public record WaitingOnlyFor(Set<String> names, TestStep step) implements TestStep {}
 
@@ -241,8 +244,35 @@ public abstract class ApiE2ESpecification {
         return steps.toArray(TestStep[]::new);
     }
 
+    public static TestStep[] scenario(TestStep first, TestStep... moreSteps) {
+        var steps = new ArrayList<TestStep>(List.of(first));
+        steps.addAll(List.of(moreSteps));
+        return steps.toArray(TestStep[]::new);
+    }
+
+    public static TestStep[] scenario(TestStep[] first, Object... stepsAndScenarios) {
+        var steps = new ArrayList<TestStep>(List.of(first));
+        for (var next : stepsAndScenarios)
+            switch (next) {
+                case TestStep step -> steps.add(step);
+                case TestStep[] scenario -> steps.addAll(List.of(scenario));
+                default ->
+                    throw new IllegalArgumentException(
+                            "A scenario continues with steps or scenarios, not with " + next);
+            }
+        return steps.toArray(TestStep[]::new);
+    }
+
+    public static TestStep[] scenario(TestStep first, Object... stepsAndScenarios) {
+        return scenario(new TestStep[] {first}, stepsAndScenarios);
+    }
+
     public static TestStep attempt(TestRequest request) {
         return new Attempt(request);
+    }
+
+    public static TestStep repeatedUntilSuccessful(TestRequest request) {
+        return new RepeatedUntilSuccessful(request);
     }
 
     public static TestStep waitingOnlyFor(TestStep step, String... names) {
@@ -559,6 +589,16 @@ public abstract class ApiE2ESpecification {
             }
             case Attempt(var request) -> {
                 return runOnly(request, traceIds);
+            }
+            case RepeatedUntilSuccessful(var request) -> {
+                await().atMost(catchUpTimeout)
+                        .pollInterval(Duration.ofMillis(50))
+                        .until(() -> !request.apply(restTestClient)
+                                .exchange()
+                                .returnResult()
+                                .getStatus()
+                                .isError());
+                return null;
             }
             case Publish(var messages) -> {
                 assertThat(messageBus).as("Publishing needs a message bus").isNotNull();

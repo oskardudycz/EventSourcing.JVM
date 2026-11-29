@@ -459,6 +459,46 @@ public class OrderTests extends EventSourcedSpecification<Order, OrderEvent> {
     }
 
     @Test
+    public void aStockReservationForACanceledOrderAsksToReleaseIt() {
+        // Given
+        given(placed, canceledBeforeThePayment)
+                // When
+                .when(current -> decide(new RecordOrderStockReservation(orderId, shipmentId, reservedAt), current))
+                // Then
+                .then(new OrderStockReleaseRequested(orderId, shipmentId, reservedAt));
+    }
+
+    @Test
+    public void aStockReservationRecordedAgainAfterTheReleaseEmitsNothing() {
+        // Given
+        given(placed, canceledBeforeThePayment, new OrderStockReleaseRequested(orderId, shipmentId, reservedAt))
+                // When
+                .when(current -> decide(new RecordOrderStockReservation(orderId, shipmentId, reservedAt), current))
+                // Then
+                .thenNothing();
+    }
+
+    @Test
+    public void aStockReservationForAnOrderCanceledWhileReservedEmitsNothing() {
+        // Given
+        given(
+                        placed,
+                        stockReserved,
+                        new OrderCanceled(
+                                orderId,
+                                paymentId,
+                                Order.PaymentStatus.NotAuthorized,
+                                shipmentId,
+                                Order.ShipmentStatus.Reserved,
+                                Order.CancellationReason.Requested,
+                                now))
+                // When
+                .when(current -> decide(new RecordOrderStockReservation(orderId, shipmentId, reservedAt), current))
+                // Then
+                .thenNothing();
+    }
+
+    @Test
     public void anAuthorizationForAnotherPaymentOfACanceledOrderEmitsNothing() {
         // Given
         given(

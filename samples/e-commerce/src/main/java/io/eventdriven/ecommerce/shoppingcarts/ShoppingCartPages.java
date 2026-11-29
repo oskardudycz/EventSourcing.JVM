@@ -9,9 +9,11 @@ import io.eventdriven.ecommerce.shoppingcarts.getcart.Cart;
 import io.eventdriven.ecommerce.shoppingcarts.getcart.Carts;
 import io.eventdriven.ecommerce.shoppingcarts.pricing.ProductPriceCalculator;
 import io.eventdriven.ecommerce.shoppingcarts.productitems.ProductItem;
+import java.time.Duration;
 import java.util.ConcurrentModificationException;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -28,12 +30,15 @@ public class ShoppingCartPages {
     private final CustomerShoppingCarts customerShoppingCarts;
     private final Carts carts;
     private final ProductPriceCalculator prices;
+    private final Duration longPollingDeadline;
 
     public ShoppingCartPages(
             ShoppingCartFacade shoppingCarts,
             CustomerShoppingCarts customerShoppingCarts,
             Carts carts,
-            ProductPriceCalculator prices) {
+            ProductPriceCalculator prices,
+            @Value("${api.long-polling.deadline}") Duration longPollingDeadline) {
+        this.longPollingDeadline = longPollingDeadline;
         this.shoppingCarts = shoppingCarts;
         this.customerShoppingCarts = customerShoppingCarts;
         this.carts = carts;
@@ -75,7 +80,7 @@ public class ShoppingCartPages {
         model.addAttribute(
                 "cart",
                 LongPolling.retryUntil(
-                                () -> cartOf(customerId), cart -> cart.getVersion() >= written, LongPolling.DEADLINE)
+                                () -> cartOf(customerId), cart -> cart.getVersion() >= written, longPollingDeadline)
                         .filter(cart -> !cart.getLines().isEmpty())
                         .orElse(null));
         model.addAttribute("productNames", DemoProducts.names());

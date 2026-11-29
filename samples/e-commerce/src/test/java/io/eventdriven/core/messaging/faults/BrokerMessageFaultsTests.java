@@ -1,10 +1,13 @@
 package io.eventdriven.core.messaging.faults;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import io.eventdriven.core.messaging.MessageBusTests.OrderPlaced;
 import io.eventdriven.core.messaging.faults.MessageFaults.MessageMatch;
 import io.eventdriven.core.messaging.faults.MessageFaults.RemoveTraceContext;
+import io.eventdriven.core.messaging.faults.MessageFaults.SlowHandling;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +41,24 @@ public abstract class BrokerMessageFaultsTests extends MessageFaultsTests {
         assertThat(withoutTraceContext)
                 .containsKeys("baggage", "messageId", "correlationId", "causationId")
                 .doesNotContainEntry("messageId", normal.get("messageId"));
+    }
+
+    @Test
+    public void aSlowHandlingHoldsTheMessagesBehindTheMatchedOneInTheQueueUntilTheClockReachesItsTime() {
+        faults.switchOn(new SlowHandling(MessageMatch.of(OrderPlaced.class, customer), slowBy));
+
+        publishAs(customer, new OrderPlaced("matched"));
+        publishAs(otherCustomer, new OrderPlaced("behind"));
+        await().atMost(Duration.ofSeconds(30)).until(() -> bus.heldHandlers() == 1);
+        bus.whenCaughtUp();
+
+        assertThat(handledMessages()).isEmpty();
+
+        clock.moveBy(slowBy);
+        holds.clockMoved();
+        bus.whenCaughtUp();
+
+        assertThat(handledMessages()).containsExactly(new OrderPlaced("matched"), new OrderPlaced("behind"));
     }
 
     private static List<String> namesBesidesTheTraceContext(Map<String, String> headers) {

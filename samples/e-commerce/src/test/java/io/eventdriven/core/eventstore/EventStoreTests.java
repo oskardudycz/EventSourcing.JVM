@@ -468,6 +468,27 @@ public abstract class EventStoreTests {
     }
 
     @Test
+    public void aFailedSubscriptionThatSucceedsBeforeFailingTheConfiguredAttemptsAgainCatchesUp() {
+        var name = subscriptionName();
+        var attempts = new AtomicInteger();
+        var received = new CopyOnWriteArrayList<Object>();
+        eventStore().subscribe(name, List.of(ItemAdded.class), envelope -> {
+            if (!envelope.metadata().stream().streamId().equals(streamId)) return;
+
+            if (attempts.incrementAndGet() <= FAILED_AFTER_ATTEMPTS + 2)
+                throw new IllegalStateException("projection is down");
+            received.add(envelope.message());
+        });
+        eventStore().append(streamId, new ItemAdded(cartId, "t-shirt"));
+        assertThat(eventStore().whenCaughtUp(Duration.ofSeconds(30), name::equals))
+                .hasSize(1);
+
+        assertThat(eventStore().whenCaughtUp(Duration.ofSeconds(30), name::equals))
+                .isEmpty();
+        assertThat(received).containsExactly(new ItemAdded(cartId, "t-shirt"));
+    }
+
+    @Test
     public void aSubscriptionFailingOnceIsNeverFailed() {
         var name = subscriptionName();
         var attempts = new AtomicInteger();

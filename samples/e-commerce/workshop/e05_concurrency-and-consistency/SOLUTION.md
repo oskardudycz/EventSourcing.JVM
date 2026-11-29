@@ -1,0 +1,74 @@
+# Exercise 5: Concurrency and consistency, the solution
+
+Words from the kit's list used here: [revision and global position](../README.md#revision-and-global-position), [store subscription and checkpoint](../README.md#store-subscription-and-checkpoint).
+
+## 1. Two tabs on one cart
+
+**What you find**
+
+- Tab 2 shows "Your cart has changed. Check it and try again." and stays on the cart page. No cart was checked out: the cart's stream has the two products added, the one removed, and no `ShoppingCartCheckedOut`.
+- **Append conflicts** shows one conflict at that moment.
+
+**Why**
+
+Each cart page remembers the version of the cart it showed, and the checkout form sends that version along. After tab 1 removed a product, the cart's stream was at a newer version. So when tab 2 tried to store the checkout with its old version, the event store refused it instead of overwriting what tab 1 did. That is optimistic concurrency: write only if nobody changed the thing since you read it.
+
+The shop doesn't try again for the customer, because a person decided from what tab 2 showed. Trying again against the new cart would check out a cart the customer never saw. So the shop stops and lets the customer look again. When two machines conflict, the shop does try again, as exercise 3 showed: a machine's decision can be made again from the new state.
+
+Nothing needs to change: the stale checkout is stopped, and the person decides.
+
+In the code: the command is stored with the version the client read in [CommandHandler.java:95-104](../../src/main/java/io/eventdriven/core/commands/CommandHandler.java#L95-L104) and [CommandHandler.java:133-140](../../src/main/java/io/eventdriven/core/commands/CommandHandler.java#L133-L140), the page shows the message in [ShoppingCartPages.java:118-120](../../src/main/java/io/eventdriven/ecommerce/shoppingcarts/ShoppingCartPages.java#L118-L120), and conflicts between machines are retried in [CommandHandler.java:31](../../src/main/java/io/eventdriven/core/commands/CommandHandler.java#L31).
+
+Read more: [Optimistic concurrency for pessimistic times](https://event-driven.io/en/optimistic_concurrency_for_pessimistic_times/).
+
+## 2. The same, through the web API
+
+**What you find**
+
+- Reading the cart (`Cart`) answers with an `ETag` header, such as `W/"2"`. That's the cart stream's version. After you add a product, it grows by one, the same as the stream's last `stream_position`.
+- `RemoveProductItemFromShoppingCart` or `CheckOutShoppingCart` with the old value in `If-Match` answers `412 Precondition Failed`. Reading the cart again gives you the current `ETag`.
+
+**Why**
+
+It's the same rule as in task 1, for any client of the web API. The client says which version it read, in `If-Match`. If the cart has changed since, the shop refuses the change with `412`, and the client has to read the cart again. Every change answers with the new version in `ETag`. Nothing needs to change.
+
+In the code: the controller reads `If-Match` in [ShoppingCartsController.java:112-118](../../src/main/java/io/eventdriven/ecommerce/shoppingcarts/ShoppingCartsController.java#L112-L118) and answers with the new version in [ShoppingCartsController.java:81](../../src/main/java/io/eventdriven/ecommerce/shoppingcarts/ShoppingCartsController.java#L81), and a conflict becomes `412` in [ApiExceptionHandler.java:25-28](../../src/main/java/io/eventdriven/ecommerce/ApiExceptionHandler.java#L25-L28). The sample's README explains it in [The web API and the shop](../../README.md#the-web-api-and-the-shop).
+
+Read more: [How to use ETag header for optimistic concurrency](https://event-driven.io/en/how_to_use_etag_header_for_optimistic_concurrency/).
+
+## 3. A slow view
+
+**What you find**
+
+- While the view is more than a second behind, `OrderStatus` takes about a second and answers `503 Service Unavailable` with `Retry-After: 1`. Once the view has caught up, it answers `200` with the order and an `ETag`.
+- With that `ETag` in `If-None-Match`, it waits up to a second for a newer version of the order, and answers `304 Not Modified` if there is none.
+- The order page says "Your order is being placed", and updates by itself when the view catches up. It asks the server once a second.
+- **Subscription lag** shows `order-statuses` slowed, and the other subscriptions of the PostgreSQL event store slowed with it. The store feeds all its subscriptions from one thread, so one slow subscription holds back the others.
+
+**Why**
+
+The page does ask again, but once a second, and the server holds each request: it does the waiting, not the client. It tries to read the order again a few times, with short random pauses, for up to one second. If the order still isn't there, it answers `503` with `Retry-After`, which tells the client when to ask again. Clients that ask again and again on their own add load exactly when the system is already slow: "Blind client-side retries are no-go for the production systems", so "We're shifting retries from the clients to the backend side" ([Long-polling, how to make our async API synchronous](https://event-driven.io/en/long_polling_and_eventual_consistency/)). The one-second limit keeps a request from hanging, and the server from running out of connections. So the difference from blind retries is the pace: one request a second, each held by the server and answered with when to ask again, instead of as many requests as the client can send.
+
+Nothing needs to change, but there is a cost: one slow subscription slows every subscription of the store.
+
+In the code: the server's retries are in [LongPolling.java](../../src/main/java/io/eventdriven/core/projections/LongPolling.java#L15), the `503` with `Retry-After` in [ApiExceptionHandler.java:40-45](../../src/main/java/io/eventdriven/ecommerce/ApiExceptionHandler.java#L40-L45), the wait for a newer version in [ConditionalRead.java:21-43](../../src/main/java/io/eventdriven/core/http/ConditionalRead.java#L21-L43) and [OrdersController.java:64-75](../../src/main/java/io/eventdriven/ecommerce/orders/OrdersController.java#L64-L75), and the one thread that feeds the subscriptions in [PostgreSQLEventStore.java:444-445](../../src/main/java/io/eventdriven/core/eventstore/postgresql/PostgreSQLEventStore.java#L444-L445) and [PostgreSQLEventStore.java:266-267](../../src/main/java/io/eventdriven/core/eventstore/postgresql/PostgreSQLEventStore.java#L266-L267).
+
+## The ticket
+
+Neither is a bug, and nothing needs to change. The first customer's second tab showed an old cart: the shop refused to check out what was no longer in the cart, and the customer checked out again. The second customer's order view was behind: the page said so and updated by itself, and the web API answered `503` with `Retry-After` until the view caught up.
+
+## Asking the agent
+
+**What happened to your cart.** The `postgres` server shows your cart's stream, `ShoppingCart-<customer id>-1`, by `stream_position`. The `grafana` server shows the **Append conflicts** metric and the checkout's `command.handle` span with its error.
+
+Check its answer against these facts:
+
+- The checkout was refused on purpose, because it carried an old version. It isn't a bug.
+- The cart's stream has no `ShoppingCartCheckedOut` from tab 2.
+
+**What `OrderStatus` answered while the view was slow.** The `grafana` server shows the lag of `order-statuses` and the other subscriptions, and the `OrderStatus` requests with their status codes.
+
+Check its answer against these facts:
+
+- The order wasn't lost. Its events were stored; only the view was behind.
+- The client doesn't need to retry until it gets the order: the server already does that, for up to a second, and then says when to ask again.

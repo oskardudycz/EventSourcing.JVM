@@ -7,11 +7,14 @@ import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.core.messaging.MessageEnvelope;
 import io.eventdriven.core.processing.MessageProcessor;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 public class FaultyEventStore implements EventStore, AutoCloseable {
+    private static final Duration SLICE = Duration.ofMillis(100);
+
     private final EventStore store;
     private final SubscriptionFaults faults;
     private final MessageContext context;
@@ -53,7 +56,20 @@ public class FaultyEventStore implements EventStore, AutoCloseable {
 
     @Override
     public List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which) {
-        return store.whenCaughtUp(timeout, which);
+        var deadline = Instant.now().plus(timeout);
+        faults.waitForTheHoldsThatAreDue(deadline);
+        if (!faults.hasSlowWrites()) return store.whenCaughtUp(timeout, which);
+
+        while (true) {
+            if (faults.heldWrites() > 0) return List.of();
+
+            var remaining = Duration.between(Instant.now(), deadline);
+            try {
+                return store.whenCaughtUp(remaining.compareTo(SLICE) < 0 ? remaining : SLICE, which);
+            } catch (IllegalStateException notYet) {
+                if (!Instant.now().isBefore(deadline)) throw notYet;
+            }
+        }
     }
 
     @Override

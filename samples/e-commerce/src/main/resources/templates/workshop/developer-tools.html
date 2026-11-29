@@ -44,6 +44,15 @@
     </form>
     <p th:unless="${loggedIn}"><a th:href="@{/shop/login}">Log in</a> to slow down your order statuses.</p>
   </section>
+  <section class="card" th:if="${offersTwoConsumersPerQueue}">
+    <h2>Two consumers per queue</h2>
+    <p class="muted">Gives every queue two consumers instead of one, so messages of one queue are handled at the same time. It changes no customer's messages, only how the broker delivers them.</p>
+    <form method="post" th:action="@{/developer-tools/two-consumers-per-queue}">
+      <input type="hidden" name="on" th:value="${!twoConsumersPerQueueOn}">
+      <button class="button" type="submit" th:classappend="${twoConsumersPerQueueOn} ? 'primary'"
+              th:text="${twoConsumersPerQueueOn} ? 'Switch off: Two consumers per queue' : 'Switch on: Two consumers per queue'">Switch on</button>
+    </form>
+  </section>
 </main>
 </body>
 </html>

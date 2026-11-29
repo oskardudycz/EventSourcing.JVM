@@ -1,5 +1,6 @@
 package io.eventdriven.core.messaging.kafka;
 
+import io.eventdriven.core.messaging.ConsumersPerQueue;
 import io.eventdriven.core.messaging.MessageBus;
 import io.eventdriven.core.messaging.MessageChannel;
 import io.eventdriven.core.messaging.MessageContext;
@@ -83,7 +84,7 @@ import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.FixedBackOff;
 
-public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseable {
+public class KafkaMessageBus implements MessageBus, ConsumersPerQueue, SmartLifecycle, AutoCloseable {
     private static final Logger logger = LoggerFactory.getLogger(KafkaMessageBus.class);
 
     public static final String MESSAGE_ID = "messageId";
@@ -121,6 +122,7 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
     private final KafkaTemplate<String, byte[]> template;
     private final KafkaTemplate<String, byte[]> routingTemplate;
 
+    private volatile int consumersPerQueue = 1;
     private final MessageRouter router;
     private final Set<String> channels = ConcurrentHashMap.newKeySet();
     private final List<Consumer<MessageEnvelope<Object>>> middlewares = new CopyOnWriteArrayList<>();
@@ -314,6 +316,31 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
     }
 
     @Override
+    public int consumersPerQueue() {
+        return consumersPerQueue;
+    }
+
+    @Override
+    public void consumersPerQueue(int count) {
+        consumersPerQueue = count;
+        queueContainers().forEach(this::applyConsumersPerQueue);
+    }
+
+    private List<ConcurrentMessageListenerContainer<String, byte[]>> queueContainers() {
+        return containers.stream()
+                .filter(container -> !routingContainers.contains(container))
+                .toList();
+    }
+
+    private void applyConsumersPerQueue(ConcurrentMessageListenerContainer<String, byte[]> container) {
+        var wasRunning = container.isRunning();
+        if (wasRunning) container.stop();
+
+        container.setConcurrency(consumersPerQueue);
+        if (wasRunning) container.start();
+    }
+
+    @Override
     public void start() {
         running = true;
         containers.forEach(ConcurrentMessageListenerContainer::start);
@@ -438,6 +465,7 @@ public class KafkaMessageBus implements MessageBus, SmartLifecycle, AutoCloseabl
         container.getContainerProperties().setObservationRegistry(observations);
         container.getContainerProperties().setDeliveryAttemptHeader(true);
         container.setCommonErrorHandler(deadLetteringErrorHandler(queue));
+        container.setConcurrency(consumersPerQueue);
         register(container);
     }
 

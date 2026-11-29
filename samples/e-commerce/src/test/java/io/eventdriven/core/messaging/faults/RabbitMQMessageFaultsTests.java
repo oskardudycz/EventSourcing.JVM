@@ -1,5 +1,8 @@
 package io.eventdriven.core.messaging.faults;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
 import io.eventdriven.core.messaging.MessageBus;
 import io.eventdriven.core.messaging.MessageBusTests;
 import io.eventdriven.core.messaging.MessageChannel;
@@ -10,12 +13,14 @@ import io.eventdriven.testing.TestDatabases;
 import io.eventdriven.testing.messaging.rabbitmq.RabbitMQConnection;
 import io.eventdriven.testing.messaging.rabbitmq.RabbitMQQueues;
 import io.eventdriven.testing.messaging.rabbitmq.TestRabbitMQ;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 
@@ -34,6 +39,19 @@ public class RabbitMQMessageFaultsTests extends BrokerMessageFaultsTests {
     @AfterEach
     void closeQueues() {
         queues.close();
+    }
+
+    @Test
+    public void twoConsumersPerQueueGiveTheQueueTwoConsumersUntilTheyAreSwitchedOff() {
+        assertThat(queues.consumerCount(orders)).isEqualTo(1);
+
+        bus.consumersPerQueue(2);
+        await().atMost(Duration.ofSeconds(30))
+                .untilAsserted(() -> assertThat(queues.consumerCount(orders)).isEqualTo(2));
+
+        bus.consumersPerQueue(1);
+        await().atMost(Duration.ofSeconds(30))
+                .untilAsserted(() -> assertThat(queues.consumerCount(orders)).isEqualTo(1));
     }
 
     @Override

@@ -13,14 +13,12 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.TestPropertySource;
 
-@TestPropertySource(properties = "workshop.scenario=correlation")
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
-public class CorrelationScenarioTests extends ScenarioSpecification {
+public abstract class ObservabilityScenarioTests extends ScenarioSpecification {
+    private final TestStep workshopRuns = theWorkshopRuns("observability");
+
     private static final Scenario.NamedCustomer ben =
-            Scenarios.named("correlation").customer("Ben").orElseThrow();
+            Scenarios.named("observability").customer("Ben").orElseThrow();
     private static final String ordersPaymentsResponses = "orders-payments-responses process";
     private static final List<String> checkOutEvents =
             List.of("ShoppingCartCheckedOut", "OrderPlaced", "PaymentAuthorizationRequested", "StockReserved");
@@ -29,45 +27,49 @@ public class CorrelationScenarioTests extends ScenarioSpecification {
     public void aPurchaseHasTwoCorrelationIdsAndAChainOfCausation() {
         var purchase = anotherCustomersPurchase();
 
-        given(purchase.paid()).when(sendPackage(purchase.orderId())).then(outcome -> {
-            var events = eventsOf(purchase).stream()
-                    .filter(event -> !typeOf(event).equals("ProductItemAddedToShoppingCart"))
-                    .toList();
-            var checkOut = correlationIdOf(events, "ShoppingCartCheckedOut");
-            var payNow = correlationIdOf(events, "CheckoutSessionCreated");
-            var handlings = spans.getFinishedSpanItems().stream()
-                    .filter(span -> attribute(span, "messaging.message.id") != null)
-                    .toList();
+        given(scenario(workshopRuns, purchase.paid()))
+                .when(sendPackage(purchase.orderId()))
+                .then(outcome -> {
+                    var events = eventsOf(purchase).stream()
+                            .filter(event -> !typeOf(event).equals("ProductItemAddedToShoppingCart"))
+                            .toList();
+                    var checkOut = correlationIdOf(events, "ShoppingCartCheckedOut");
+                    var payNow = correlationIdOf(events, "CheckoutSessionCreated");
+                    var handlings = spans.getFinishedSpanItems().stream()
+                            .filter(span -> attribute(span, "messaging.message.id") != null)
+                            .toList();
 
-            assertThat(events.stream().map(event -> event.get("correlation_id")).distinct())
-                    .as("correlation ids of %s", events)
-                    .containsExactlyInAnyOrder(checkOut, payNow);
-            assertThat(events)
-                    .filteredOn(event -> checkOutEvents.contains(typeOf(event)))
-                    .hasSize(checkOutEvents.size())
-                    .allSatisfy(event -> assertThat(event.get("correlation_id"))
-                            .as("correlation id of %s", typeOf(event))
-                            .isEqualTo(checkOut));
-            assertThat(correlationIdOf(events, "PaymentAuthorized")).isEqualTo(payNow);
-            assertThat(events)
-                    .filteredOn(event -> !event.get("causation_id").equals(event.get("correlation_id")))
-                    .isNotEmpty()
-                    .allSatisfy(event -> assertThat(handlings)
-                            .as("the handling of the message that caused %s", typeOf(event))
-                            .anySatisfy(handling -> {
-                                assertThat(attribute(handling, "messaging.message.id"))
-                                        .isEqualTo(String.valueOf(event.get("causation_id")));
-                                assertThat(attribute(handling, "messaging.message.correlation_id"))
-                                        .isEqualTo(String.valueOf(event.get("correlation_id")));
-                            }));
-        });
+                    assertThat(events.stream()
+                                    .map(event -> event.get("correlation_id"))
+                                    .distinct())
+                            .as("correlation ids of %s", events)
+                            .containsExactlyInAnyOrder(checkOut, payNow);
+                    assertThat(events)
+                            .filteredOn(event -> checkOutEvents.contains(typeOf(event)))
+                            .hasSize(checkOutEvents.size())
+                            .allSatisfy(event -> assertThat(event.get("correlation_id"))
+                                    .as("correlation id of %s", typeOf(event))
+                                    .isEqualTo(checkOut));
+                    assertThat(correlationIdOf(events, "PaymentAuthorized")).isEqualTo(payNow);
+                    assertThat(events)
+                            .filteredOn(event -> !event.get("causation_id").equals(event.get("correlation_id")))
+                            .isNotEmpty()
+                            .allSatisfy(event -> assertThat(handlings)
+                                    .as("the handling of the message that caused %s", typeOf(event))
+                                    .anySatisfy(handling -> {
+                                        assertThat(attribute(handling, "messaging.message.id"))
+                                                .isEqualTo(String.valueOf(event.get("causation_id")));
+                                        assertThat(attribute(handling, "messaging.message.correlation_id"))
+                                                .isEqualTo(String.valueOf(event.get("correlation_id")));
+                                    }));
+                });
     }
 
     @Test
     public void theOuterConfirmationSpanCarriesAThirdId() {
         var purchase = anotherCustomersPurchase();
 
-        given(purchase.waitingForThePayment())
+        given(scenario(workshopRuns, purchase.waitingForThePayment()))
                 .when(payOnTheCheckoutPage(purchase.paymentId(), card))
                 .then(outcome -> {
                     var events = eventsOf(purchase);
@@ -98,7 +100,7 @@ public class CorrelationScenarioTests extends ScenarioSpecification {
         var bensPurchase = purchaseOf(ben);
         var anotherPurchase = anotherCustomersPurchase();
 
-        given(anotherPurchase.completed(), bensPurchase.paid())
+        given(scenario(workshopRuns, anotherPurchase.completed(), bensPurchase.paid()))
                 .when(sendPackage(bensPurchase.orderId()))
                 .then(outcome -> {
                     var bensTraces = tracesOf(bensPurchase);
@@ -118,12 +120,13 @@ public class CorrelationScenarioTests extends ScenarioSpecification {
     public void anotherCustomersPurchaseHasATraceForCheckOutAndOneForPayNow() {
         var purchase = anotherCustomersPurchase();
 
-        given(purchase.paid())
+        given(scenario(workshopRuns, purchase.paid()))
                 .when(sendPackage(purchase.orderId()))
                 .then(
                         outcome -> assertThat(tracesOf(purchase).values())
                                 .filteredOn(root -> !root.equals(
-                                        "http post /customers/{customerId}/shopping-carts/current/product-items"))
+                                                "http post /customers/{customerId}/shopping-carts/current/product-items")
+                                        && !root.startsWith("http post /sandbox/warehouse"))
                                 .containsExactlyInAnyOrder(
                                         "http post /customers/{customerId}/shopping-carts/current/checkout",
                                         "http post /customers/{customerId}/orders/{orderId}/payments/{paymentId}/checkout-session"));
@@ -134,7 +137,7 @@ public class CorrelationScenarioTests extends ScenarioSpecification {
         var bensPurchase = purchaseOf(ben);
         var anotherPurchase = anotherCustomersPurchase();
 
-        given(anotherPurchase.paid(), bensPurchase.waitingForThePayment())
+        given(scenario(workshopRuns, anotherPurchase.paid(), bensPurchase.waitingForThePayment()))
                 .when(payOnTheCheckoutPage(bensPurchase.paymentId(), card))
                 .then(outcome -> {
                     var answers = KafkaTopics.recordsOf(TestDatabases.kafkaBootstrapServers(), "payments-responses");

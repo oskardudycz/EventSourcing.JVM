@@ -52,6 +52,7 @@ public class SandboxWarehouse implements FulfillmentService {
     private final Map<Shipment.Id, Package> packages = new ConcurrentHashMap<>();
     private final Map<Shipment.Id, List<String>> requests = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<Shipment.Id, Set<Fault>> faults = new ConcurrentHashMap<>();
+    private final Map<Shipment.Id, String> customers = new ConcurrentHashMap<>();
     private final Map<String, Set<Fault>> customerFaults = new ConcurrentHashMap<>();
     private final MessageContext context;
 
@@ -87,6 +88,7 @@ public class SandboxWarehouse implements FulfillmentService {
                                 .collect(Collectors.joining(",")));
         failIf(shipmentId, has(shipmentId, Fault.Unreachable));
 
+        context.customerId().ifPresent(customerId -> customers.put(shipmentId, customerId));
         packages.putIfAbsent(shipmentId, new Package(shipmentId, productItems, Status.Waiting, Instant.now()));
     }
 
@@ -141,18 +143,26 @@ public class SandboxWarehouse implements FulfillmentService {
         if (moved(shipmentId, Status.Waiting, Status.Sent)) {
             var trackingNumber =
                     "SBX%010d".formatted(ThreadLocalRandom.current().nextLong(10_000_000_000L));
-            messageBus.publish(List.of(new ConfirmPackageSent(shipmentId, carrier, trackingNumber)));
+            publishForItsCustomer(shipmentId, new ConfirmPackageSent(shipmentId, carrier, trackingNumber));
         }
     }
 
     public void reject(Shipment.Id shipmentId) {
         if (moved(shipmentId, Status.Waiting, Status.Rejected))
-            messageBus.publish(List.of(new RejectFulfillment(shipmentId)));
+            publishForItsCustomer(shipmentId, new RejectFulfillment(shipmentId));
     }
 
     public void deliver(Shipment.Id shipmentId) {
         if (moved(shipmentId, Status.Sent, Status.Delivered))
-            messageBus.publish(List.of(new DeliverPackage(shipmentId)));
+            publishForItsCustomer(shipmentId, new DeliverPackage(shipmentId));
+    }
+
+    private void publishForItsCustomer(Shipment.Id shipmentId, Object command) {
+        var customerId = customers.get(shipmentId);
+
+        try (MessageContext.Scope _ = customerId == null ? () -> {} : context.forCustomer(customerId)) {
+            messageBus.publish(List.of(command));
+        }
     }
 
     private void record(Shipment.Id shipmentId, String request) {

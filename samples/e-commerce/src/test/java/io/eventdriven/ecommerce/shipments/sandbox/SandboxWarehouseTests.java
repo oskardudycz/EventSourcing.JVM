@@ -10,8 +10,10 @@ import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.testing.messaging.DirectMessageBus;
 import io.eventdriven.testing.tracing.TestTracing;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 
 public class SandboxWarehouseTests {
@@ -100,6 +102,27 @@ public class SandboxWarehouseTests {
                         "request:2x%s,1x%s".formatted(shoes.productId(), shirt.productId()));
         assertThat(warehouse.requestsFor(otherShipmentId))
                 .containsExactly("stock-check:%s".formatted(shirt.productId()));
+    }
+
+    @Test
+    public void theCommandsOfAPackageAreSentForTheCustomerWhoseRequestAskedForIt() {
+        var customersOfTheCommands = new CopyOnWriteArrayList<Optional<String>>();
+        var bus = new DirectMessageBus();
+        bus.use(envelope -> customersOfTheCommands.add(context.customerId()));
+        var warehouse = new SandboxWarehouse(bus, context, Set.of());
+
+        try (var _ = context.forCustomer(customer)) {
+            warehouse.request(shipmentId, new Shipment.ProductItem[] {shoes});
+        }
+        try (var _ = context.forCustomer(otherCustomer)) {
+            warehouse.request(otherShipmentId, new Shipment.ProductItem[] {shirt});
+        }
+        warehouse.send(shipmentId);
+        warehouse.deliver(shipmentId);
+        warehouse.reject(otherShipmentId);
+
+        assertThat(customersOfTheCommands)
+                .containsExactly(Optional.of(customer), Optional.of(customer), Optional.of(otherCustomer));
     }
 
     private static Shipment.Id shipment() {

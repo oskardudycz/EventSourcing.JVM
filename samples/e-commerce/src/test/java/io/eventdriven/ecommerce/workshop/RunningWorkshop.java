@@ -31,7 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
 final class RunningWorkshop {
     static final String IMAGE = "ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce";
     static final String EVENTCATALOG_IMAGE = "ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce-eventcatalog";
-    static final String RABBITMQ_MCP_IMAGE = "e-commerce-rabbitmq-mcp";
+    static final String RABBITMQ_MCP_IMAGE = "ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce-rabbitmq-mcp";
     static final String LOCAL_IMAGE_TAG = "workshop-tests";
     private static final Duration STARTUP = Duration.ofMinutes(5);
     private static final JsonMapper json = JsonMapper.builder().build();

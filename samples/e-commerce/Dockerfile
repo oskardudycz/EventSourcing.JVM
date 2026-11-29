@@ -17,10 +17,14 @@ COPY gradlew settings.gradle build.gradle ./
 COPY gradle gradle
 COPY src/main src/main
 RUN --mount=type=cache,target=/root/.gradle ./gradlew bootJar --no-daemon --quiet \
-    && cp build/libs/e-commerce-*-SNAPSHOT.jar e-commerce.jar
+    && cp build/libs/e-commerce-*-SNAPSHOT.jar e-commerce.jar \
+    && java -Djarmode=tools -jar e-commerce.jar extract --layers --launcher --destination extracted
 
-FROM eclipse-temurin:25.0.5.1_2-jre-noble AS app
+FROM eclipse-temurin:25.0.5.1_2-jre-alpine AS app
 WORKDIR /e-commerce
-COPY --from=app-build /e-commerce/e-commerce.jar ./
+COPY --from=app-build /e-commerce/extracted/dependencies/ ./
+COPY --from=app-build /e-commerce/extracted/spring-boot-loader/ ./
+COPY --from=app-build /e-commerce/extracted/snapshot-dependencies/ ./
+COPY --from=app-build /e-commerce/extracted/application/ ./
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "e-commerce.jar"]
+ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]

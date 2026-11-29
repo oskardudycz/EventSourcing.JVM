@@ -197,6 +197,13 @@ public class OrderSagaTests {
         sent.shouldReceiveMessages(new PaymentCommand.CancelPayment(paymentId));
     }
 
+    @Test
+    public void stockTheCanceledOrderAsksToReleaseIsReleased() {
+        saga.onOrderStockReleaseRequested(new OrderEvent.OrderStockReleaseRequested(orderId, shipmentId, now));
+
+        sent.shouldReceiveMessages(new ShipmentCommand.ReleaseStock(shipmentId));
+    }
+
     private OrderEvent.OrderPlaced orderPlaced() {
         return new OrderEvent.OrderPlaced(orderId, cartId, customerId, orderItems, totalPrice, now);
     }

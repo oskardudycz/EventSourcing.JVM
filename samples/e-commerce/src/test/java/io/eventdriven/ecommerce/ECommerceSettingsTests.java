@@ -23,7 +23,6 @@ import io.eventdriven.core.messaging.faults.FaultyMessageBus;
 import io.eventdriven.core.messaging.inmemory.InMemoryMessageBus;
 import io.eventdriven.core.messaging.kafka.KafkaMessageBus;
 import io.eventdriven.core.messaging.rabbitmq.RabbitMQMessageBus;
-import io.eventdriven.core.projections.LongPolling;
 import io.eventdriven.ecommerce.orders.Order;
 import io.eventdriven.ecommerce.orders.OrderCommand.RecordOrderPaymentAuthorization;
 import io.eventdriven.ecommerce.orders.OrderCommand.RecordOrderPaymentFailure;
@@ -96,7 +95,7 @@ public class ECommerceSettingsTests {
                 "messaging.bus | kafak | in-memory, kafka, rabbitmq",
                 "eventstore.type | kurentdb | in-memory, kurrentdb, postgresql",
                 "projections.database | mysql | h2, postgresql",
-                "workshop.scenario | corelation | tools, correlation, idempotency, delivery-guarantees, concurrency-and-consistency, compensation-and-deadlines, tests, incident-01, incident-02, incident-03, incident-04, incident-05, incident-06"
+                "workshop.scenario | observabilty | tools, observability, idempotency, delivery-guarantees, concurrency-and-consistency, ordering, compensation-and-deadlines, tests, incident-01, incident-02, incident-03, incident-04, incident-05, incident-06"
             })
     public void startFailsNamingTheSettingAndItsAllowedValues(String setting, String value, String allowedValues) {
         var application = new SpringApplicationBuilder(Application.class)
@@ -382,7 +381,7 @@ public class ECommerceSettingsTests {
     @DirtiesContext
     @SpringBootTest(
             webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-            properties = "server.tomcat.threads.max=1")
+            properties = {"server.tomcat.threads.max=1", "api.long-polling.deadline=500ms"})
     @ActiveProfiles("in-memory")
     public static class RequestThreads {
         @LocalServerPort
@@ -398,7 +397,7 @@ public class ECommerceSettingsTests {
             var waitingForAView = http.sendAsync(
                     get("/customers/%s/orders/%s".formatted(customerId, UUID.randomUUID())),
                     HttpResponse.BodyHandlers.discarding());
-            Thread.sleep(LongPolling.DEADLINE.dividedBy(20));
+            Thread.sleep(Duration.ofMillis(10));
             var ordersResponse = http.send(orders, HttpResponse.BodyHandlers.discarding());
 
             assertThat(ordersResponse.statusCode()).isEqualTo(200);

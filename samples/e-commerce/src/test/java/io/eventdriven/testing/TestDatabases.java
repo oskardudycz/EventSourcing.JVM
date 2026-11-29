@@ -34,7 +34,8 @@ public final class TestDatabases {
     private static final String KAFKA_IMAGE = "confluentinc/cp-kafka:8.4.1";
     private static final String RABBITMQ_IMAGE = "rabbitmq:4.4.0-management";
     private static final String GRAFANA_IMAGE = "grafana/otel-lgtm:0.41.0";
-    public static final Duration VIEWS_FALLING_BEHIND_HELD_FOR = Duration.ofSeconds(10);
+    public static final Duration VIEWS_FALLING_BEHIND_HELD_FOR = Duration.ZERO;
+    public static final Duration VIEWS_FALLING_BEHIND_LAG_LIMIT = Duration.ofMillis(100);
 
     public record Grafana(String url, String otlpHttpUrl) {}
 
@@ -174,7 +175,7 @@ public final class TestDatabases {
     }
 
     @SuppressWarnings("unchecked")
-    private static String alertRulesWithViewsFallingBehindHeldForTenSeconds() {
+    private static String alertRulesWithViewsFallingBehindFiringAtOnce() {
         try (var file = Files.newBufferedReader(Path.of("observability/alerting/ecommerce.yaml"))) {
             var yaml = new Yaml();
             Map<String, Object> provisioning = yaml.load(file);
@@ -185,6 +186,16 @@ public final class TestDatabases {
                     .findFirst()
                     .orElseThrow();
             viewsFallingBehind.put("for", VIEWS_FALLING_BEHIND_HELD_FOR.toSeconds() + "s");
+            var condition = ((List<Map<String, Object>>) viewsFallingBehind.get("data"))
+                    .stream()
+                            .filter(query -> "C".equals(query.get("refId")))
+                            .findFirst()
+                            .orElseThrow();
+            var evaluator = (Map<String, Object>)
+                    ((List<Map<String, Object>>) ((Map<String, Object>) condition.get("model")).get("conditions"))
+                            .getFirst()
+                            .get("evaluator");
+            evaluator.put("params", List.of(VIEWS_FALLING_BEHIND_LAG_LIMIT.toMillis()));
             return yaml.dump(provisioning);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -200,7 +211,7 @@ public final class TestDatabases {
                         MountableFile.forHostPath("observability/dashboards.yaml"),
                         "/otel-lgtm/grafana/conf/provisioning/dashboards/e-commerce.yaml")
                 .withCopyToContainer(
-                        Transferable.of(alertRulesWithViewsFallingBehindHeldForTenSeconds()),
+                        Transferable.of(alertRulesWithViewsFallingBehindFiringAtOnce()),
                         "/otel-lgtm/grafana/conf/provisioning/alerting/e-commerce.yaml");
 
         static {

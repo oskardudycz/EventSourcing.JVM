@@ -1,6 +1,7 @@
 package io.eventdriven.core.messaging.rabbitmq;
 
 import com.rabbitmq.client.AMQP;
+import io.eventdriven.core.messaging.ConsumersPerQueue;
 import io.eventdriven.core.messaging.MessageBus;
 import io.eventdriven.core.messaging.MessageChannel;
 import io.eventdriven.core.messaging.MessageContext;
@@ -52,6 +53,7 @@ import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitOperations;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.amqp.rabbit.listener.AbstractMessageListenerContainer;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.amqp.rabbit.retry.RejectAndDontRequeueRecoverer;
 import org.springframework.amqp.rabbit.support.DefaultMessagePropertiesConverter;
@@ -63,7 +65,7 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.core.retry.RetryPolicy;
 import org.springframework.util.backoff.BackOff;
 
-public class RabbitMQMessageBus implements MessageBus, SmartLifecycle, AutoCloseable {
+public class RabbitMQMessageBus implements MessageBus, ConsumersPerQueue, SmartLifecycle, AutoCloseable {
     private static final Duration STOP_TIMEOUT = Duration.ofSeconds(30);
 
     public static final String TYPE_ID = DefaultClassMapper.DEFAULT_CLASSID_FIELD_NAME;
@@ -88,6 +90,7 @@ public class RabbitMQMessageBus implements MessageBus, SmartLifecycle, AutoClose
     private final RabbitTemplate template;
     private final RabbitTemplate mandatoryTemplate;
 
+    private volatile int consumersPerQueue = 1;
     private final MessageRouter router;
     private final Set<String> channels = ConcurrentHashMap.newKeySet();
     private final List<Consumer<MessageEnvelope<Object>>> middlewares = new CopyOnWriteArrayList<>();
@@ -254,6 +257,31 @@ public class RabbitMQMessageBus implements MessageBus, SmartLifecycle, AutoClose
     }
 
     @Override
+    public int consumersPerQueue() {
+        return consumersPerQueue;
+    }
+
+    @Override
+    public void consumersPerQueue(int count) {
+        consumersPerQueue = count;
+        containers.values().forEach(this::applyConsumersPerQueue);
+    }
+
+    private void applyConsumersPerQueue(SimpleMessageListenerContainer container) {
+        var wasRunning = container.isRunning();
+        if (wasRunning) container.stop();
+
+        configureConsumers(container);
+        if (wasRunning) container.start();
+    }
+
+    private void configureConsumers(SimpleMessageListenerContainer container) {
+        container.setConcurrentConsumers(consumersPerQueue);
+        container.setPrefetchCount(
+                consumersPerQueue == 1 ? AbstractMessageListenerContainer.DEFAULT_PREFETCH_COUNT : 1);
+    }
+
+    @Override
     public void start() {
         running = true;
         containers.values().forEach(SimpleMessageListenerContainer::start);
@@ -415,6 +443,7 @@ public class RabbitMQMessageBus implements MessageBus, SmartLifecycle, AutoClose
         container.setObservationEnabled(true);
         container.setAutoDeclare(false);
         container.setMissingQueuesFatal(false);
+        configureConsumers(container);
         if (running) container.start();
         return container;
     }

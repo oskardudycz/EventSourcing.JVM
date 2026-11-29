@@ -27,10 +27,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 
-@TestPropertySource(properties = "workshop.scenario=delivery-guarantees")
-public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
+public abstract class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
+    private final TestStep workshopRuns = theWorkshopRuns("delivery-guarantees");
+
     private static final Scenario scenario = Scenarios.named("delivery-guarantees");
     private static final Scenario.NamedCustomer dan = scenario.customer("Dan").orElseThrow();
     private static final Scenario.NamedCustomer eva = scenario.customer("Eva").orElseThrow();
@@ -38,7 +38,7 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
     private static final String subscriptionLogger = "io.eventdriven.core.eventstore.postgresql.PostgreSQLSubscription";
     private static final GrafanaApi grafanaApi = new GrafanaApi(grafana);
     private static final Duration export = Duration.ofSeconds(1);
-    private static final Duration lagLimit = Duration.ofSeconds(5);
+    private static final Duration lagLimit = TestDatabases.VIEWS_FALLING_BEHIND_LAG_LIMIT;
     private static final Duration lagHeldFor = TestDatabases.VIEWS_FALLING_BEHIND_HELD_FOR;
     private static final Duration evaluationInterval = Duration.ofSeconds(10);
     private static final Duration margin = Duration.ofSeconds(20);
@@ -57,7 +57,7 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
         var dansPurchase = purchaseOf(dan);
 
         try (var logs = new CapturedLogs(subscriptionLogger)) {
-            given(dansPurchase.waitingForThePayment())
+            given(scenario(workshopRuns, dansPurchase.waitingForThePayment()))
                     .when(payOnTheCheckoutPage(dansPurchase.paymentId(), card))
                     .then(
                             outcome -> assertThat(logs.messages())
@@ -87,9 +87,13 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
         var checkpointsBefore = new AtomicReference<Map<String, Long>>();
         var shoppingCartsExternal = Map.of("eventdriven_subscription_name", "shopping-carts-external");
 
-        given(
-                        scenario(waitingPurchase.waitingForThePayment(), switchFault("broker-unreachable", true)),
-                        purchaseDuringTheOutage.cartWithTwoProducts())
+        var cartDuringTheOutage = scenario(
+                workshopRuns,
+                waitingPurchase.waitingForThePayment(),
+                switchFault("broker-unreachable", true),
+                purchaseDuringTheOutage.cart());
+
+        given(cartDuringTheOutage)
                 .when(purchaseDuringTheOutage.checkOut())
                 .then(
                         expectResponse(ACCEPTED),
@@ -97,7 +101,7 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
                         outcome -> checkpointsBefore.set(forwarderCheckpoints()),
                         outcome -> assertThat(eventsOf(purchaseDuringTheOutage, "ShoppingCartCheckedOut"))
                                 .hasSize(1),
-                        grafanaApi.expectAlertFiring(
+                        grafanaApi.expectAlertRuleFiringWhenEvaluated(
                                 "Views falling behind", shoppingCartsExternal, viewsFallingBehindFires),
                         outcome -> assertThat(forwarderCheckpoints())
                                 .as("the forwarders' checkpoints during the outage")
@@ -114,7 +118,7 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
                                 .hasSize(1),
                         outcome -> assertThat(forwarderCheckpoints().get("shopping-carts-external"))
                                 .isGreaterThan(checkpointsBefore.get().get("shopping-carts-external")),
-                        grafanaApi.expectAlertResolved(
+                        grafanaApi.expectAlertRuleNotFiringWhenEvaluated(
                                 "Views falling behind", shoppingCartsExternal, viewsFallingBehindResolves));
     }
 
@@ -123,7 +127,7 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
         var evasPurchase = purchaseOf(eva);
         var reservation = new AtomicReference<Object>();
 
-        given(evasPurchase.cartWithTwoProducts())
+        given(scenario(workshopRuns, evasPurchase.cart()))
                 .when(evasPurchase.checkOut())
                 .then(
                         outcome -> reservation.set(published(outcome, ReserveStock.class)),
@@ -134,13 +138,16 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
                                 .singleElement()
                                 .satisfies(deadLetter -> assertThat(
                                                 deadLetter.headers().lastHeader("kafka_dlt-exception-message"))
-                                        .isNotNull()));
+                                        .isNotNull()),
+                        expectMetric(
+                                "messaging.dead_lettered",
+                                Map.of("messaging.destination.name", "shipments-requests"),
+                                1),
+                        grafanaApi.expectAlertRuleFiringWhenEvaluated("Dead letters"));
 
         given(payNow(evasPurchase.customerId(), evasPurchase.orderId(), evasPurchase.paymentId()))
                 .when(payOnTheCheckoutPage(evasPurchase.paymentId(), card))
-                .then(
-                        outcome -> assertThat(progressOf(evasPurchase)).isEqualTo("Processing"),
-                        grafanaApi.expectAlertFiring("Dead letters"));
+                .then(outcome -> assertThat(progressOf(evasPurchase)).isEqualTo("Processing"));
 
         given(switchFault("eva-stock-check-fails", false))
                 .when(publish(reservation.get()))
@@ -154,7 +161,10 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
         var laterPurchase = anotherCustomersPurchase();
         var orderStatuses = Map.of("eventdriven_subscription_name", "order-statuses");
 
-        given(new TestStep[] {switchFault("finn-order-status-write-fails", true)}, finnsPurchase.waitingForThePayment())
+        var finnsOrderWithTheWriteFaultOn = scenario(
+                workshopRuns, switchFault("finn-order-status-write-fails", true), finnsPurchase.waitingForThePayment());
+
+        given(finnsOrderWithTheWriteFaultOn)
                 .when(payOnTheCheckoutPage(finnsPurchase.paymentId(), card))
                 .then(expectFailed("order-statuses"));
 
@@ -163,7 +173,8 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
                 .then(
                         expectResponse(SERVICE_UNAVAILABLE),
                         expectFailed("order-statuses"),
-                        grafanaApi.expectAlertFiring("Views falling behind", orderStatuses, viewsFallingBehindFires),
+                        grafanaApi.expectAlertRuleFiringWhenEvaluated(
+                                "Views falling behind", orderStatuses, viewsFallingBehindFires),
                         outcome -> assertThat(firstEventAfterTheCheckpointOf("order-statuses"))
                                 .containsEntry(
                                         "stream_id", finnsPurchase.streams().get(1))
@@ -175,7 +186,7 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
                 .then(
                         expectResponse(OK),
                         outcome -> assertThat(progressOf(finnsPurchase)).isEqualTo("Processing"),
-                        grafanaApi.expectAlertResolved(
+                        grafanaApi.expectAlertRuleNotFiringWhenEvaluated(
                                 "Views falling behind", orderStatuses, viewsFallingBehindResolves));
     }
 
@@ -201,13 +212,11 @@ public class DeliveryGuaranteesScenarioTests extends ScenarioSpecification {
     }
 
     private String progressOf(Purchase purchase) {
-        var status = new AtomicReference<String>();
-        given().when(getOrderStatus(purchase.customerId(), purchase.orderId()))
-                .then(expectResponse(
-                        OK,
-                        satisfying(response ->
-                                status.set(response.json().path("progress").asString()))));
-        return status.get();
+        return String.valueOf(stored(
+                        "select progress from order_status where order_id_value = ?",
+                        purchase.orderId().value())
+                .getFirst()
+                .get("progress"));
     }
 
     private List<ConsumerRecord<String, byte[]>> answersAbout(Purchase purchase, String topic) {

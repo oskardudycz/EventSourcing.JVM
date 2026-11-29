@@ -174,6 +174,24 @@ public class PostgreSQLEventStore implements EventStore, AutoCloseable {
             from append_to_stream(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
 
+    /**
+     * Takes {@code count} numbers from the global position's sequence and rolls the transactions back, as appends that
+     * failed after they took their number do. The numbers then belong to no stream.
+     */
+    public static void rollBackAppends(String url, String username, String password, int count) {
+        try (var connection = java.sql.DriverManager.getConnection(url, username, password)) {
+            connection.setAutoCommit(false);
+            for (var i = 0; i < count; i++) {
+                try (var statement = connection.prepareStatement("select nextval('global_message_position')")) {
+                    statement.execute();
+                }
+                connection.rollback();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Rolling back appends failed", e);
+        }
+    }
+
     @Override
     public ReadResult read(String streamId) {
         return EventStoreObservations.observeRead(context, streamId, () -> readStream(streamId));

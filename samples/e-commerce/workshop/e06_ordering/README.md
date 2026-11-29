@@ -1,0 +1,184 @@
+# Exercise 6: Ordering
+
+## From your own work
+
+Has a system you work on ever handled two messages in an order you didn't expect: an update before the create, a "shipped" before the "paid"? How did you notice, and what did you do about it?
+
+## Why
+
+An order asks for the payment and the stock at the same time. The two answers come back through different modules, and either can come first. A customer cancels while the answers are still on their way. A warehouse reports a package delivered a moment after it reported it sent. As the [Events Ordering guide](https://event-driven.io/en/guides/events-ordering/) opens: "A shipment can be reported as delivered before your system has heard that it was sent."
+
+Messaging works like a department store with many cash registers: within one queue, first in is first out, and between queues nothing is known. "It's safe to say that you won't get any ordering guarantee between different queues" ([Dealing with Race Conditions in Event-Driven Architecture with Read Models](https://event-driven.io/en/dealing_with_race_conditions_in_eda_using_read_models/)). Even within one queue, the order messages were put in and the order they are handled can differ: [queue order and processing order](../README.md#queue-order-and-processing-order). Some messages only make sense in their order, [causally related messages](../README.md#causally-related-messages), and most don't. What a module hears from others are [rumours, not its facts](../README.md#our-facts-and-their-rumours).
+
+This exercise asks where the shop's messages can come out of order, what the shop does with each case, and what it would cost to keep the order everywhere.
+
+Background reading: the [Events Ordering guide](https://event-driven.io/en/guides/events-ordering/), [Handling Events Coming in an Unknown Order](https://event-driven.io/en/strict_ordering_in_event_handling/), [Dealing with Race Conditions in Event-Driven Architecture with Read Models](https://event-driven.io/en/dealing_with_race_conditions_in_eda_using_read_models/), [Requeuing Roulette in Event-Driven Architecture and Messaging](https://event-driven.io/en/requeuing_roulette_in_messaging/) and [Ordering, Grouping and Consistency in Messaging systems](https://event-driven.io/en/ordering-grouping-and-consistency/).
+
+## What you'll learn
+
+- Where the shop's messages can arrive out of order, and which of them are causally related.
+- How to tell from the stored events whether something is missing, and which number to trust for it.
+- What keeping the order costs, and when you'd pay it.
+
+## Start
+
+Start the workshop with the scenario `ordering` on RabbitMQ. The last step of task 7 compares it with Kafka, so you'll restart it there at the end.
+
+```shell
+MESSAGING_BUS=rabbitmq WORKSHOP_SCENARIO=ordering docker compose --profile workshop up
+```
+
+| Customer | Id | Shops |
+| --- | --- | --- |
+| Gaby | `b6f6dfed-a0fc-4fb6-aaad-599ecb433e33` | 30 seconds after the shopper starts: buys, pays, and the shopper sends her package |
+| Hugo | `b771d6a4-b683-4363-ab75-ae7b91f6ee07` | 90 seconds after the shopper starts: buys, cancels, then pays on the checkout page he still has open |
+| Ivy | `ff6931a0-ff53-4a19-bd5d-fa442a513694` | 2 minutes after the shopper starts: buys and cancels right after the checkout |
+| Igor | `6594af4d-f9bc-458b-ae0b-c8de908216fd` | 3 minutes after the shopper starts, and again every 2 minutes: buys, pays, and the warehouse sends and then delivers his package at once |
+
+Go through tasks 1 to 5 first. Turn on "Two consumers per queue" on the Developer tools page (<http://localhost:8080/developer-tools>) only for tasks 6 and 7.
+
+## Tasks
+
+### 1. Gaby's answers in the reverse order
+
+This task is about two answers to one order that arrive in either order.
+
+1. In Tempo, find the spans that handled Gaby's `PaymentAuthorized` and `StockReserved` in the orders module. Which came first, and how far apart?
+2. In pgweb, read Gaby's order stream by `stream_position`. In which order did the order record the two answers, and where is `OrderConfirmed`?
+3. Why was her order still confirmed? Why wouldn't it help to sort the answers by their timestamps?
+
+<details>
+<summary>Hint</summary>
+
+Look at the queue each span names. Compare the order of the spans with the order of the events in the order's stream.
+
+</details>
+
+### 2. Hugo cancels, then pays
+
+This task is about a person and the outside world racing for one order.
+
+1. Find Hugo's order stream. What does `OrderCanceled` say about the payment, and what follows it?
+2. In Tempo, what happened after the authorization reached the canceled order?
+3. Read Hugo's payment stream, and his payment on the sandbox payment page (<http://localhost:8080/sandbox/payments>). Which calls did the provider get?
+4. Is money still held for Hugo? Did **Money lost** fire?
+
+<details>
+<summary>Hint</summary>
+
+Read `paymentStatus` in `OrderCanceled`'s `message_data`, then look for the order's events after it.
+
+</details>
+
+### 3. Ivy's stock arrives after the cancel
+
+This task is about an answer that arrives for something the order no longer wants.
+
+1. Find Ivy's order stream and her shipment stream. What does `OrderCanceled` say about the shipment, and what follows in each stream?
+2. Compare it with Hugo's case. What is the same?
+3. What would happen to Ivy's products if the order ignored the late answer?
+
+<details>
+<summary>Hint</summary>
+
+Read `shipmentStatus` in `OrderCanceled`, then the shipment stream's last event.
+
+</details>
+
+### 4. Your cart's changes
+
+This task is about what another module sees of a cart's changes.
+
+1. Log in, add two products, remove one, and check out.
+2. In pgweb, read your cart's stream. Which events are there?
+3. On Kafka, read what the orders module received on `shopping_carts-external` in Kafbat UI. On RabbitMQ, find the span that handled it in the orders module. How many messages, and what do they carry?
+4. What would break if the cart published each add and each remove instead?
+
+<details>
+<summary>Hint</summary>
+
+Filter `shopping_carts-external` by your cart id. Count the cart's events in its stream and the messages on the channel.
+
+</details>
+
+### 5. Which number tells you something is missing
+
+This task is about the two numbers each stored event has.
+
+1. Read your order's stream from task 4 in pgweb: `stream_position` and `global_position` ([revision and global position](../README.md#revision-and-global-position)). What do you notice about each?
+2. Read `processor_checkpoints`. Which numbers does each subscription keep?
+3. Look at the `global_position` values of all the events stored around your order. Is every number used by an event? If not, what could have taken the missing ones?
+4. If one event of your order were missing, which number would show it, and why not the other?
+
+<details>
+<summary>Hint</summary>
+
+Compare the positions of one stream with the positions of all events written at the same time.
+
+</details>
+
+### 6. Two consumers per queue
+
+This task is about the order a queue holds and the order it is handled in.
+
+1. Turn on "Two consumers per queue" on the Developer tools page.
+2. Open the RabbitMQ management UI (<http://localhost:15672>). How many consumers does each queue have now?
+3. Do the purchases still complete? Check a few orders of other customers.
+4. What does RabbitMQ do with a message that fails here, and what would putting it back in the queue do instead?
+5. Did any purchase break? Why, or why not?
+
+<details>
+<summary>Hint</summary>
+
+Ask which of a purchase's messages could be on one queue at the same time. For a failing message, look again at what exercise 4 showed for Eva.
+
+</details>
+
+### 7. Igor's package
+
+This task is about two causally related messages on one queue.
+
+1. Turn the switch off again, and wait for one of Igor's purchases. How long does his shipment take to show as delivered? Watch the depth of `shipments-internal` in the RabbitMQ management UI while it waits. What waits with it?
+2. Turn the switch on, and wait for Igor's next purchase. In Tempo, in which order were `ConfirmPackageSent` and `DeliverPackage` handled? Compare `eventdriven.stream.version.before` and `.after` on the delivery's span.
+3. Read Igor's shipment stream, and his package on the sandbox warehouse page. What does each say? Is there anything in Loki or in the alerts?
+4. Restart on Kafka (`WORKSHOP_SCENARIO=ordering docker compose --profile workshop up`) and turn the switch on. In Kafbat UI (<http://localhost:8090>), how many members does each consumer group have, and which partitions does each read? What happens to Igor's next purchase? Why the difference?
+5. Name a way to make Igor's delivery count, and what it costs.
+
+<details>
+<summary>Hint</summary>
+
+Compare the two version attributes on the delivery's span. On Kafka, look at which partition each of Igor's messages went to.
+
+</details>
+
+## The ticket
+
+> **Customer service:** "The warehouse says Igor's package was delivered yesterday. Our shop still shows it as sent, and nothing in the logs says anything went wrong."
+
+Answer it from task 7: what happened, whether anything needs to change, and if so, which fix you'd pick and what it costs.
+
+## Ask the agent
+
+Ask it each of these, and check its claims:
+
+- "In which order did Gaby's payment and stock answers come, and why was her order still confirmed?"
+- "Does Hugo still have money held?"
+- "Are Ivy's products still held?"
+- "Which events of my cart did the orders module receive?"
+- "Is any event of my order missing?"
+- "Did 'Two consumers per queue' break the order of any purchase?"
+- "Why does Igor's package never show as delivered?"
+
+Compare its answers with what you found: for each claim, did it name the span, row, message or log line behind it?
+
+## Wrap up
+
+Agree in your group:
+
+- for each task: whether anything needs to change, and what shows it;
+- which of the shop's messages are [causally related](../README.md#causally-related-messages), and what keeps them in order today;
+- in a system you work on: two messages that must be handled in order, what keeps them in order, and what that costs.
+
+## Solution
+
+[SOLUTION.md](./SOLUTION.md)

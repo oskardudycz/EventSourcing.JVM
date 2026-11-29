@@ -12,12 +12,14 @@ import io.eventdriven.core.messaging.MessageRoutes;
 import io.eventdriven.core.messaging.faults.FaultyMessageBus;
 import io.eventdriven.core.messaging.faults.MessageFaults;
 import io.eventdriven.core.messaging.inmemory.InMemoryMessageBus;
+import io.eventdriven.core.time.ClockHolds;
 import io.eventdriven.ecommerce.OutsideWorld;
 import io.eventdriven.ecommerce.orders.OrderEvent.OrderPlaced;
 import io.eventdriven.ecommerce.payments.Payment;
 import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent;
 import io.eventdriven.ecommerce.payments.sandbox.SandboxPaymentGateway;
 import io.eventdriven.ecommerce.shipments.Shipment;
+import io.eventdriven.ecommerce.shipments.ShipmentCommand.ConfirmPackageSent;
 import io.eventdriven.ecommerce.shipments.external.ShipmentExternalEvent.StockReserved;
 import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
 import io.eventdriven.ecommerce.workshop.Scenario.AtThePaymentProvider;
@@ -48,12 +50,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 
 public class ScenarioTests {
+    private static final FaultTimings timings =
+            new FaultTimings(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofSeconds(1));
     private static final List<String> exercises = List.of(
             "tools",
-            "correlation",
+            "observability",
             "idempotency",
             "delivery-guarantees",
             "concurrency-and-consistency",
+            "ordering",
             "compensation-and-deadlines",
             "tests");
     private static final List<String> incidents =
@@ -62,8 +67,10 @@ public class ScenarioTests {
 
     private final TestTracing tracing = new TestTracing();
     private final MessageContext context = tracing.messageContext();
-    private final MessageFaults messageFaults = new MessageFaults(new MovableClock());
-    private final SubscriptionFaults subscriptionFaults = new SubscriptionFaults();
+    private final MovableClock clock = new MovableClock();
+    private final ClockHolds holds = new ClockHolds(clock);
+    private final MessageFaults messageFaults = new MessageFaults(clock);
+    private final SubscriptionFaults subscriptionFaults = new SubscriptionFaults(holds);
     private final SandboxPaymentGateway paymentGateway =
             new SandboxPaymentGateway(new DirectMessageBus(), context, new MovableClock(), Duration.ofMinutes(10));
     private final SandboxWarehouse warehouse = new SandboxWarehouse(new DirectMessageBus(), context, Set.of());
@@ -74,7 +81,8 @@ public class ScenarioTests {
                     List.of(new MessageChannel(channel)),
                     List.of(new MessageQueue(channel, channel, "#"))),
             messageFaults,
-            context);
+            context,
+            holds);
     private final List<MessageEnvelope<Object>> delivered = new CopyOnWriteArrayList<>();
     private final String anotherCustomer = UUID.randomUUID().toString();
 
@@ -104,7 +112,7 @@ public class ScenarioTests {
     @ParameterizedTest
     @MethodSource("allScenarios")
     public void aScenarioTurnsOnItsFaultsOnlyForItsNamedCustomers(String name) {
-        var scenario = Scenarios.named(name);
+        var scenario = Scenarios.named(name, timings);
 
         var running = start(scenario);
 
@@ -128,7 +136,7 @@ public class ScenarioTests {
     @ParameterizedTest
     @MethodSource("incidentScenarios")
     public void anIncidentTurnsOnItsFaultWithoutNamingItsExercise(String name) {
-        var scenario = Scenarios.named(name);
+        var scenario = Scenarios.named(name, timings);
 
         var running = start(scenario);
 
@@ -138,13 +146,13 @@ public class ScenarioTests {
         assertThat(scenario.customers()).hasSize(1);
         assertThat(running.switches()).as("switches the page shows").isEmpty();
         assertThat(running.offersTheSlowView()).isFalse();
-        for (var exercise : exercises.subList(1, 6))
+        for (var exercise : exercises.subList(1, 7))
             assertThat(describe(scenario)).doesNotContainIgnoringCase(exercise);
     }
 
     @Test
     public void theTrainerSwitchesTheBrokerOutageEvasStockCheckAndFinnsWriteInDeliveryGuarantees() {
-        var running = start(Scenarios.named("delivery-guarantees"));
+        var running = start(Scenarios.named("delivery-guarantees", timings));
 
         assertThat(running.switches())
                 .extracting(WorkshopScenario.LiveSwitch::id, WorkshopScenario.LiveSwitch::on)
@@ -152,6 +160,32 @@ public class ScenarioTests {
                         tuple("broker-unreachable", false),
                         tuple("eva-stock-check-fails", true),
                         tuple("finn-order-status-write-fails", false));
+    }
+
+    @Test
+    public void orderingDelaysTheStockOfGabyAndIvyAndHoldsTheQueueBehindIgorsSend() {
+        var scenario = Scenarios.named("ordering", timings);
+
+        assertThat(scenario.faults())
+                .extracting(ScenarioFault::id)
+                .containsExactlyInAnyOrder(
+                        "gaby-stock-reserved-delayed", "ivy-stock-reserved-delayed", "igor-confirm-package-sent-slow");
+        assertThat(scenario.customers())
+                .extracting(Scenario.NamedCustomer::name)
+                .containsExactly("Gaby", "Hugo", "Ivy", "Igor");
+        assertThat(scenario.customer("Igor").orElseThrow().buysAgainEvery()).isEqualTo(Duration.ofMinutes(2));
+        assertThat(scenario.offersTwoConsumersPerQueue()).isTrue();
+        assertThat(start(scenario).switches()).isEmpty();
+    }
+
+    @Test
+    public void concurrencyAndConsistencyHasNoNamedCustomersAndOnlyTheSlowView() {
+        var scenario = Scenarios.named("concurrency-and-consistency", timings);
+
+        assertThat(scenario.customers()).isEmpty();
+        assertThat(scenario.faults()).isEmpty();
+        assertThat(scenario.offersTheSlowView()).isTrue();
+        assertThat(scenario.offersTwoConsumersPerQueue()).isFalse();
     }
 
     @Test
@@ -167,10 +201,10 @@ public class ScenarioTests {
 
     @Test
     public void namedCustomersHaveTheSameIdsInEveryRun() {
-        assertThat(Scenarios.named("correlation").customer("Ben"))
+        assertThat(Scenarios.named("observability").customer("Ben"))
                 .hasValueSatisfying(
                         ben -> assertThat(ben.id()).isEqualTo(UUID.fromString("de5ea32a-c6a2-45b7-8ad2-c8dec11c76d1")));
-        assertThat(Scenarios.named("correlation").customer("Chloe")).isEmpty();
+        assertThat(Scenarios.named("observability").customer("Chloe")).isEmpty();
     }
 
     @ActiveProfiles("in-memory")
@@ -183,7 +217,7 @@ public class ScenarioTests {
         @ParameterizedTest
         @MethodSource("io.eventdriven.ecommerce.workshop.ScenarioTests#allScenarios")
         public void everyStoreFaultNamesASubscriptionThatHandlesItsEvent(String name) {
-            for (var fault : Scenarios.named(name).faults()) {
+            for (var fault : Scenarios.named(name, timings).faults()) {
                 if (!(fault.edge() instanceof InTheStore store)) continue;
 
                 var match = store.fault().match();
@@ -218,7 +252,12 @@ public class ScenarioTests {
     private boolean hitsOnTheBus(OnTheBus onTheBus, String customerId) {
         var message = onTheBus.fault().match().type() == StockReserved.class
                 ? new StockReserved(shipmentId(), "order", OffsetDateTime.now())
-                : examplePaymentAuthorized();
+                : onTheBus.fault().match().type() == ConfirmPackageSent.class
+                        ? new ConfirmPackageSent(shipmentId(), "carrier", "tracking")
+                        : examplePaymentAuthorized();
+        if (onTheBus.fault() instanceof MessageFaults.SlowHandling slow)
+            return messageFaults.isOn(slow) && slow.match().matches(message, Optional.of(customerId));
+
         var span = tracing.tracer().nextSpan().name("publisher").start();
         List<MessageEnvelope<Object>> published;
         try (var _ = tracing.tracer().withSpan(span)) {
@@ -233,6 +272,7 @@ public class ScenarioTests {
             case MessageFaults.DeliverTwice _ -> published.size() == 2;
             case MessageFaults.Delay _ -> published.isEmpty();
             case MessageFaults.FailEveryPublish _ -> false;
+            case MessageFaults.SlowHandling _ -> false;
         };
     }
 

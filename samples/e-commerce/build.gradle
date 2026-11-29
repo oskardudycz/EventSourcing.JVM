@@ -119,7 +119,7 @@ tasks.named('test') {
     excludeTestsMatching '*.McpTests*'
   }
   jvmArgs += ["-javaagent:${configurations.mockitoAgent.asPath}", "-Xshare:off"]
-  maxParallelForks = 2
+  maxParallelForks = (findProperty('forks') ?: 2) as int
   doFirst {
     delete 'logs/test.log'
   }

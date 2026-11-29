@@ -17,7 +17,7 @@ import java.util.Optional;
 public class WorkshopScenario {
     public record LiveSwitch(String id, String label, boolean on) {}
 
-    private final Optional<Scenario> scenario;
+    private volatile Optional<Scenario> scenario;
     private final MessageFaults messageFaults;
     private final SubscriptionFaults subscriptionFaults;
     private final SandboxPaymentGateway paymentGateway;
@@ -38,12 +38,24 @@ public class WorkshopScenario {
         faults().stream().filter(fault -> fault.when() != Switch.OffAtStart).forEach(fault -> switchTo(fault, true));
     }
 
+    public void runs(Optional<Scenario> next) {
+        messageFaults.switchOffEverything();
+        subscriptionFaults.switchOffEverything();
+        faults().forEach(fault -> switchTo(fault, false));
+        scenario = next;
+        faults().stream().filter(fault -> fault.when() != Switch.OffAtStart).forEach(fault -> switchTo(fault, true));
+    }
+
     public Optional<Scenario> scenario() {
         return scenario;
     }
 
     public boolean offersTheSlowView() {
         return scenario.map(Scenario::offersTheSlowView).orElse(false);
+    }
+
+    public boolean offersTwoConsumersPerQueue() {
+        return scenario.map(Scenario::offersTwoConsumersPerQueue).orElse(false);
     }
 
     public List<LiveSwitch> switches() {

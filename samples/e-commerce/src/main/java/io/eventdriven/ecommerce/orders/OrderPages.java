@@ -12,9 +12,11 @@ import io.eventdriven.ecommerce.orders.getorderstatus.OrderStatus;
 import io.eventdriven.ecommerce.orders.getorderstatus.OrderStatuses;
 import io.eventdriven.ecommerce.shop.DemoProducts;
 import io.github.wimdeblauwe.htmx.spring.boot.mvc.HxRequest;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ETag;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -30,8 +32,14 @@ public class OrderPages {
     private final OrderFacade orders;
     private final CustomerOrders customerOrders;
     private final OrderStatuses orderStatuses;
+    private final Duration longPollingDeadline;
 
-    public OrderPages(OrderFacade orders, CustomerOrders customerOrders, OrderStatuses orderStatuses) {
+    public OrderPages(
+            OrderFacade orders,
+            CustomerOrders customerOrders,
+            OrderStatuses orderStatuses,
+            @Value("${api.long-polling.deadline}") Duration longPollingDeadline) {
+        this.longPollingDeadline = longPollingDeadline;
         this.orders = orders;
         this.customerOrders = customerOrders;
         this.orderStatuses = orderStatuses;
@@ -50,7 +58,8 @@ public class OrderPages {
         model.addAttribute("orderTail", orderId);
         model.addAttribute("orderNumber", orderIdOf(orderId).number());
 
-        if (LongPolling.retryIfNotFound(() -> orderStatusOf(orderId)).isEmpty()) return "orders/order-placing";
+        if (LongPolling.retryIfNotFound(() -> orderStatusOf(orderId), longPollingDeadline)
+                .isEmpty()) return "orders/order-placing";
 
         describe(statusOf(customerId, orderId), model);
         return "orders/order-status";
@@ -71,7 +80,7 @@ public class OrderPages {
                 ? Long.MIN_VALUE
                 : Long.parseLong(ETag.parse(ifNoneMatch).getFirst().tag());
         var status = LongPolling.retryUntil(
-                () -> orderStatusOf(orderId), found -> found.getVersion() > seen, LongPolling.DEADLINE);
+                () -> orderStatusOf(orderId), found -> found.getVersion() > seen, longPollingDeadline);
 
         if (status.isEmpty()) return "orders/order-placing :: order";
         if (request.checkNotModified(ConditionalRead.eTagOf(status.get().getVersion()))) return null;

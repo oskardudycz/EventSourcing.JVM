@@ -1,36 +1,65 @@
 # Exercise 4: Delivery guarantees, the solution
 
-## 1. Dan's authorization comes twice: at-least-once delivery
+Words from the kit's list used here: [at-least-once delivery](../README.md#at-least-once-delivery), [idempotent handling](../README.md#idempotent-handling), [outbox pattern](../README.md#outbox-pattern), [store subscription and checkpoint](../README.md#store-subscription-and-checkpoint), [dead letter](../README.md#dead-letter), [revision and global position](../README.md#revision-and-global-position).
 
-- `payments-responses` has **two** records of Dan's `PaymentAuthorized`, with the **same** `messageId`.
-- Loki shows "Subscription 'payments-external' failed; it continues from its checkpoint in … ms". The store subscription `payments-external` runs the forwarder that publishes the payments module's answers. Its transaction failed *after* the forwarder had published, before the checkpoint was saved. The subscription rolled back and delivered the same event again, so the forwarder published again.
-- The two `forward PaymentExternalEventForwarder` spans both succeeded. The failure is in the log, not in a span: it happened after the handler, when the transaction committed.
-- The orders module handled two `RecordOrderPaymentAuthorization` commands. The first appended `OrderPaymentAuthorized` and `OrderConfirmed`; the second, at the same version, appended nothing.
-- **Absorbed.** The forwarder publishes before the checkpoint is stored, so a crash in between publishes again instead of losing the message. The message id comes from the stored event, so the second publication has the same id. And the orders module's handlers are idempotent ([exercise 3](../e03_idempotency/)). At-least-once delivery plus idempotent handlers gives the effect of exactly once.
+## 1. Dan's authorization comes twice
 
-## 2. The broker is unreachable: the event store as the outbox
+**What you find**
 
-- **Checking out works** (`202`): the cart appends `ShoppingCartCheckedOut` to the event store, which doesn't need the broker. The order doesn't appear, because the forwarder `shopping-carts-external` can't publish the event to the orders module. Paying on the sandbox page fails: the provider's confirmation is published on the bus, and the page shows an error. The saga's commands can't go out either.
-- **Subscription lag** grows for the forwarders, such as `shopping-carts-external`, and **Views falling behind** fires for them after a minute, naming the subscription.
-- Loki shows the publish errors and each forwarder's "failed; it continues from its checkpoint".
-- `messages` has your `ShoppingCartCheckedOut`. In "Subscription checkpoints", the forwarders' `last_processed_position` stays the same a minute later, while `last_position_in_store` grows with every checkout.
-- After the switch is off, the forwarders retry from their checkpoints, publish everything that waited, every waiting order is placed, and the lag drops.
-- **Absorbed.** A forwarder's checkpoint moves only after its publish succeeded, so the events wait in the store until the broker is back. Nothing is lost, and nothing is published twice except after a failure like Dan's.
-- With `docker compose stop kafka`, the client's own errors show in the logs: Kafka sends fail after about 4 seconds (the publish timeout of 10 seconds, shared between waiting for the broker and the delivery), and the consumers lose their connection. When the broker is back, the orders are placed the same way.
+- `payments-responses` has **two** messages of Dan's `PaymentAuthorized`, with the **same** `messageId`.
+- Loki shows "Subscription 'payments-external' failed; it continues from its checkpoint in … ms". The store subscription `payments-external` reads the payment module's events and sends its answers to the other modules. It had already sent Dan's `PaymentAuthorized` when its transaction failed, before it could save its checkpoint. So it read the same event again from its old checkpoint, and sent it again.
+- Both `forward PaymentExternalEventForwarder` spans succeeded. The failure isn't in a span, only in the log, because it happened after the handler, when the transaction was committed.
+- The orders module handled two `RecordOrderPaymentAuthorization` commands. The first stored `OrderPaymentAuthorized` and `OrderConfirmed`. The second stored nothing.
 
-## 3. Eva's reservation ends in a dead letter: retries and dead letters
+**Why it did no harm**
 
-- The `ReserveStock` of Eva's order was handled **three times**: the first attempt and two retries with back-off, the first retry after about 1 second, the second about 2 seconds later. Each failed, because the warehouse's stock check failed for her.
-- After the last attempt it went to `shipments-requests-dlt` on Kafka, with the exception in the `kafka_dlt-exception-message` header. On RabbitMQ it is in `shipments-requests-dlq`, and only the `x-death` header says why (rejected, from which queue, how often), without the exception text.
-- **Dead letters** fired at once. Eva's order stays in **Processing**: paid, but nobody reserved the products.
-- After the fault is off, publishing the same `ReserveStock` again reserves the stock, and her order goes on to be confirmed.
-- **To fix:** nothing in the code. The outside failure had to stop, and someone had to send the message again. A dead letter is right for a message that doesn't depend on the order of others, like this reservation: setting it aside lets the other customers' messages through. A message that can't even be read is dead-lettered at once, without retries, because retrying can't help. For messages whose order matters, such as the events of one stream, a dead letter would break the order, which is why the store subscriptions don't have one (next task).
+The subscription sends the message first and saves its checkpoint after. If it fails in between, it sends the message again rather than lose it: that is at-least-once delivery. The message's id comes from the stored event, so the copy has the same id. And the orders module's handling is idempotent, as exercise 3 showed: the second copy stored nothing. At-least-once delivery plus idempotent handling has the same effect as delivering exactly once. Nothing needs to change.
 
-## 4. Finn's event stops the order statuses: order over availability
+In the code: the handler and the checkpoint share one transaction in [SubscriptionCheckpoints.java:33-45](../../src/main/java/io/eventdriven/core/subscriptions/SubscriptionCheckpoints.java#L33-L45), the message id comes from the event's id in [MessageContext.java:78-85](../../src/main/java/io/eventdriven/core/messaging/MessageContext.java#L78-L85), and a failed subscription logs and continues from its checkpoint in [PostgreSQLSubscription.java:150-157](../../src/main/java/io/eventdriven/core/eventstore/postgresql/PostgreSQLSubscription.java#L150-L157).
 
-- New orders stay at "Your order is being placed", and `GetOrderStatus` answers `503` with `Retry-After` while the view is behind: the order status view stopped, for everyone after Finn.
-- **Subscription lag** grows for `order-statuses`, **Views falling behind** fires for it, and Loki shows its error after each back-off.
-- The `order-statuses` checkpoint stays just before Finn's event. The first event after it, in `(transaction_id, global_position)` order, is Finn's `OrderConfirmed`:
+Read more: [Checkpointing the message processing](https://event-driven.io/en/checkpointing_message_processing/), on why a crash between the work and the checkpoint repeats the work, and [Outbox, Inbox patterns and delivery guarantees explained](https://event-driven.io/en/outbox_inbox_patterns_and_delivery_guarantees_explained/), on the three guarantees.
+
+## 2. The broker is unreachable
+
+**What you find**
+
+- **You can check out.** The cart stores `ShoppingCartCheckedOut` in the event store, which doesn't need the broker. But the order doesn't appear: the store subscription `shopping-carts-external` can't send the event to the orders module. Paying on the sandbox page fails, because the provider's confirmation goes over the broker, and the page shows an error.
+- **Subscription lag** grows for the subscriptions that send to the broker, such as `shopping-carts-external`. After a minute, the alert **Views falling behind** fires and names them.
+- Loki shows the errors from sending, and each subscription's "failed; it continues from its checkpoint".
+- `messages` has your `ShoppingCartCheckedOut`. When you run "Subscription checkpoints" twice, a minute apart, those subscriptions' `last_processed_position` stays the same, while `last_position_in_store` grows with every checkout.
+- When the outage ends, the subscriptions continue from their checkpoints and send everything that waited. The waiting orders are placed, and the lag goes down.
+- If you stop the real broker with `docker compose stop kafka`, the Kafka client's own errors show in the logs: sending fails after about 4 seconds, and the consumers lose their connection. When the broker is back, the orders are placed the same way.
+
+**Why nothing was lost**
+
+A subscription moves its checkpoint only after it sent the message. While the broker is down, the events stay in the event store and wait. That is the outbox pattern, with the event store as the outbox: the shop stores the change and the message to send in one write, and sends later. Nothing needs to change.
+
+The sample's README explains it in [Delivering messages reliably](../../README.md#delivering-messages-reliably). Read more: [Outbox, Inbox patterns and delivery guarantees explained](https://event-driven.io/en/outbox_inbox_patterns_and_delivery_guarantees_explained/).
+
+## 3. Eva's reservation ends in a dead letter
+
+**What you find**
+
+- The `ReserveStock` of Eva's order was handled **three times**: once, then again after about 1 second, then again about 2 seconds later. Each try failed, because the warehouse's stock check failed for her.
+- After the last try, it went to `shipments-requests-dlt` on Kafka, with the error message in the `kafka_dlt-exception-message` header. On RabbitMQ, it is in `shipments-requests-dlq`, and only its `x-death` header says what happened: rejected, from which queue, and how many times. RabbitMQ doesn't keep the error message.
+- The alert **Dead letters** fired at once. Eva's order stays in **Processing**: she paid, but nobody reserved her products.
+- After you turn the fault off and publish the same `ReserveStock` again, the stock is reserved, and her order is confirmed.
+
+**Does anything need to change?**
+
+Not in the code. The failure outside the shop had to stop, and someone had to send the message again. A dead letter is the right place for a message like this reservation, which doesn't depend on the order of other messages: setting it aside lets the other customers' messages through. A message that can't even be read goes to the dead letters at once, without retries, because retrying can't help. For messages that must be handled in order, such as the events of one stream, a dead letter would break the order. That is why the store subscriptions don't have one: see task 4.
+
+In the code: the retries and the dead letters are in [KafkaMessageBus.java:472-496](../../src/main/java/io/eventdriven/core/messaging/kafka/KafkaMessageBus.java#L472-L496) and [RabbitMQMessageBus.java:451-459](../../src/main/java/io/eventdriven/core/messaging/rabbitmq/RabbitMQMessageBus.java#L451-L459). On RabbitMQ, the message is rejected without being put back in its queue, in [RabbitMQMessageBus.java:418](../../src/main/java/io/eventdriven/core/messaging/rabbitmq/RabbitMQMessageBus.java#L418).
+
+Read more: [Requeuing Roulette in Event-Driven Architecture and Messaging](https://event-driven.io/en/requeuing_roulette_in_messaging/), on why putting a message back in its queue breaks the order and can block the messages behind it, and [On rebuilding read models, Dead-Letter Queues and Why Letting Go is Sometimes the Answer](https://event-driven.io/en/rebuilding_read_models_skipping_events/), which builds the same kind of place for events that couldn't be handled: "essentially a Dead Letter Queue (DLQ)".
+
+## 4. Finn's event stops the order statuses
+
+**What you find**
+
+- Your new order's page stays at "Your order is being placed", and `OrderStatus` answers `503` with `Retry-After`. The order statuses stopped updating, for everyone after Finn.
+- **Subscription lag** grows for `order-statuses`, **Views falling behind** fires for it, and Loki shows its error after each retry.
+- The `order-statuses` checkpoint stays just before Finn's event. A subscription reads events in the order of `(transaction_id, global_position)`, and the first event after the checkpoint in that order is Finn's `OrderConfirmed`. This query finds it:
 
   ```sql
   select m.stream_id, m.message_type
@@ -41,12 +70,41 @@
   limit 1;
   ```
 
-- After the fault is off, the subscription goes on from its checkpoint, catches up, and every order status is right.
-- **To fix:** the failure has to stop. A store subscription keeps the order of the events, because a view is built from them in order: an order's status after `OrderConfirmed` depends on the events before it. Skipping Finn's event would give a view that silently misses his confirmation, and maybe an order that never shows as confirmed, with nothing to tell anyone. Stopping is loud: the lag, the alert and the log show exactly where it stands. That's why a store subscription has no dead-letter queue.
+- When you turn the fault off, the subscription continues from its checkpoint, catches up, and every order status is right.
 
-## Ask the agent
+**Does anything need to change?**
 
-- *Dan:* `query_loki_logs` with `{service_name="e-commerce"} |= "payments-external"`, the `payments-external` row of `processor_checkpoints`, and `getTopicMessagesV2` on `payments-responses` filtered by Dan's payment id `urn:ecommerce:payment:91f764fc-d6d1-4d77-8778-cea8806936de-1`, showing two records with one `messageId`. A good answer explains that the failure came after the publish and before the checkpoint.
-- *The outage:* the forwarders' checkpoints against `select max(global_position) from messages`, twice, a minute apart; `query_prometheus` on `eventdriven_subscription_lag_max_milliseconds`; the publish errors in Loki. After the outage, `getConsumerGroupsPage` with its `consumerLag`, or the RabbitMQ queue depths. Watch for an agent that says events were lost: the head moved, so they were stored.
-- *Eva:* `getTopicMessagesV2` on `shipments-requests-dlt`, with the reason in `kafka_dlt-exception-message`. On RabbitMQ, `rabbitmq_broker_get_messages` on `shipments-requests-dlq` with `ackmode` `ack_requeue_true`, where `x-death` says that the message was rejected, but not why.
-- *Finn:* the `order-statuses` lag and error with Grafana MCP, and the query above with Postgres MCP Pro, which returns `Order-d71184be-e623-4535-a812-00c73266270d-<n>` and `OrderConfirmed`.
+Yes: the failing write has to be fixed. Until it is, a reader that can't handle an event has two options, each with a cost:
+
+- **Stop and retry it,** as the shop does. Every order status after Finn's waits, but the view is never wrong, and the lag, the alert and the log show where it stopped. After three failures on the same event, the subscription also reports itself as failed, in the metric `eventdriven_subscription_failed` and in the log.
+- **Set the event aside, record that it was skipped, and process it later.** The other customers' statuses keep updating, but Finn's order is wrong until someone replays his event. That only works if someone watches what was set aside: "A DLQ is only helpful if it's monitored, processed, and understood why messages end up there. Otherwise, it's just a fancy way to lose data slowly rather than immediately." ([On rebuilding read models, Dead-Letter Queues and Why Letting Go is Sometimes the Answer](https://event-driven.io/en/rebuilding_read_models_skipping_events/))
+
+The shop stops, because each order status is built from the events before it, in order. Skipping an event silently, with no record, isn't an option: the view would miss Finn's confirmation, and nothing would say so.
+
+In the code: the order of reading is in [PostgreSQLSubscription.java:32-34](../../src/main/java/io/eventdriven/core/eventstore/postgresql/PostgreSQLSubscription.java#L32-L34).
+
+Read more: [Checkpointing the message processing](https://event-driven.io/en/checkpointing_message_processing/).
+
+## The ticket
+
+The order pages stopped because the store subscription `order-statuses` can't write Finn's confirmed order, and it doesn't skip an event it can't handle. Every order status after Finn's waits behind it. The pages update again once the write works: the subscription then catches up from its checkpoint.
+
+For the four tasks: Dan's copy, the outage and Eva's dead letter need no change in the code, although Eva's message had to be sent again by hand. Finn's case needs the failing write fixed.
+
+## Asking the agent
+
+**Why Dan's `PaymentAuthorized` came twice.** The `grafana` server shows the `payments-external` error in Loki. The `postgres` server shows that subscription's checkpoint. On Kafka, the `kafbat` server shows the two messages with one `messageId`. On RabbitMQ, the `grafana` server shows two spans that took the same message from the queue.
+
+Check its answer against this fact: both forward spans succeeded. The failure came after them, when the transaction was committed, and only the log shows it.
+
+**Why orders don't appear during the outage.** The `postgres` server shows the subscriptions' checkpoints against the highest `global_position` in `messages`, twice, a minute apart. The `grafana` server shows the lag and the errors. After the outage, the `kafbat` server shows the consumer lag, and the `rabbitmq` server the queue depths.
+
+Check its answer against this fact: no event was lost. The newest events in `messages` kept growing while the checkpoints stood still, so the events were stored and waited.
+
+**What happened to Eva's order.** On Kafka, the `kafbat` server reads the dead letter on `shipments-requests-dlt`, with the error message in its header. On RabbitMQ, the `rabbitmq` server reads it from `shipments-requests-dlq`, where only `x-death` says it was rejected, not why.
+
+Check its answer against this fact: the servers can't send anything. You send the message again in Springwolf UI, after the fault is off.
+
+**Why the order statuses stopped.** The `grafana` server shows the `order-statuses` lag and error. The `postgres` server runs the query above, which returns one of Finn's order streams, `Order-d71184be-e623-4535-a812-00c73266270d-<n>`, and `OrderConfirmed`.
+
+Check its answer against this fact: skipping the event silently isn't a fix, because the view would miss Finn's confirmation and nothing would say so. Setting it aside is an option only with a record of the skip and someone who replays it.

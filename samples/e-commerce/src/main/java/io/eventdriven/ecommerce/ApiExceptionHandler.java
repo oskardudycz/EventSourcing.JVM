@@ -1,10 +1,11 @@
 package io.eventdriven.ecommerce;
 
-import io.eventdriven.core.projections.LongPolling;
 import io.eventdriven.core.projections.ViewNotCaughtUpException;
 import io.eventdriven.ecommerce.payments.PaymentGateway;
+import java.time.Duration;
 import java.util.ConcurrentModificationException;
 import java.util.NoSuchElementException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -15,6 +16,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice(annotations = RestController.class)
 public class ApiExceptionHandler {
+    private final Duration longPollingDeadline;
+
+    public ApiExceptionHandler(@Value("${api.long-polling.deadline}") Duration longPollingDeadline) {
+        this.longPollingDeadline = longPollingDeadline;
+    }
+
     @ExceptionHandler(ConcurrentModificationException.class)
     ProblemDetail versionConflict(ConcurrentModificationException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_FAILED, exception.getMessage());
@@ -33,7 +40,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ViewNotCaughtUpException.class)
     ResponseEntity<ProblemDetail> viewNotCaughtUp(ViewNotCaughtUpException exception) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                .header(HttpHeaders.RETRY_AFTER, String.valueOf(LongPolling.DEADLINE.toSeconds()))
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1, longPollingDeadline.toSeconds())))
                 .body(ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage()));
     }
 

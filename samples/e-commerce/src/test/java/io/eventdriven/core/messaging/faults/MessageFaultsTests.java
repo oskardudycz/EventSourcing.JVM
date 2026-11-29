@@ -2,6 +2,7 @@ package io.eventdriven.core.messaging.faults;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import io.eventdriven.core.messaging.MessageBus;
 import io.eventdriven.core.messaging.MessageBusTests.OrderCanceled;
@@ -18,6 +19,8 @@ import io.eventdriven.core.messaging.faults.MessageFaults.FailEveryPublish;
 import io.eventdriven.core.messaging.faults.MessageFaults.Fault;
 import io.eventdriven.core.messaging.faults.MessageFaults.MessageMatch;
 import io.eventdriven.core.messaging.faults.MessageFaults.RemoveTraceContext;
+import io.eventdriven.core.messaging.faults.MessageFaults.SlowHandling;
+import io.eventdriven.core.time.ClockHolds;
 import io.eventdriven.testing.time.MovableClock;
 import java.io.UncheckedIOException;
 import java.net.ConnectException;
@@ -25,6 +28,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -52,7 +56,9 @@ public abstract class MessageFaultsTests {
     protected final String otherCustomer = UUID.randomUUID().toString();
     protected final MovableClock clock = new MovableClock();
     protected final MessageFaults faults = new MessageFaults(clock);
+    protected final ClockHolds holds = new ClockHolds(clock);
     protected final List<MessageEnvelope<Object>> handled = new CopyOnWriteArrayList<>();
+    protected static final Duration slowBy = Duration.ofMillis(100);
 
     @Autowired
     protected MessageContext messageContext;
@@ -73,8 +79,10 @@ public abstract class MessageFaultsTests {
                         .routeKey(OrderMessage.class, message -> KEY)),
                 List.of(new MessageChannel(orders)),
                 List.of(new MessageQueue(orders, orders, "#")));
-        bus = new FaultyMessageBus(inner, faults, messageContext);
-        bus.subscribe(orders, List.of(OrderPlaced.class, OrderCanceled.class), handled::add);
+        bus = new FaultyMessageBus(inner, faults, messageContext, holds);
+        bus.subscribe(orders, List.of(OrderPlaced.class, OrderCanceled.class), envelope -> {
+            handled.add(envelope);
+        });
     }
 
     @AfterEach
@@ -156,13 +164,19 @@ public abstract class MessageFaultsTests {
     }
 
     @Test
-    public void aDelayHoldsOnlyTheMatchedMessageSoALaterMessageOfAnotherCustomerIsHandledFirst() {
-        faults.switchOn(new Delay(MessageMatch.of(OrderPlaced.class, customer), Duration.ofSeconds(2)));
+    public void aDelayHoldsOnlyTheMatchedMessageUntilTheClockReachesItsTime() {
+        faults.switchOn(new Delay(MessageMatch.of(OrderPlaced.class, customer), slowBy));
 
         publishAs(customer, new OrderPlaced("delayed"));
         publishAs(otherCustomer, new OrderPlaced("on time"));
-
         bus.whenCaughtUp();
+
+        assertThat(handledMessages()).containsExactly(new OrderPlaced("on time"));
+
+        clock.moveBy(slowBy);
+        holds.clockMoved();
+        bus.whenCaughtUp();
+
         assertThat(handledMessages()).containsExactly(new OrderPlaced("on time"), new OrderPlaced("delayed"));
         assertThat(handled.getLast().metadata().customerId()).isEqualTo(customer);
     }
@@ -183,6 +197,38 @@ public abstract class MessageFaultsTests {
     }
 
     @Test
+    public void aSlowHandlingHoldsOnlyTheMatchedMessageUntilTheClockReachesItsTime() {
+        faults.switchOn(new SlowHandling(MessageMatch.of(OrderPlaced.class, customer), slowBy));
+
+        publishAs(otherCustomer, new OrderPlaced("not matched"));
+        bus.whenCaughtUp();
+        var matched = publishingAsync(customer, new OrderPlaced("matched"));
+        await().atMost(Duration.ofSeconds(30)).until(() -> bus.heldHandlers() == 1);
+
+        assertThat(handledMessages()).containsExactly(new OrderPlaced("not matched"));
+
+        clock.moveBy(slowBy);
+        holds.clockMoved();
+        matched.join();
+        bus.whenCaughtUp();
+
+        assertThat(handledMessages()).containsExactly(new OrderPlaced("not matched"), new OrderPlaced("matched"));
+        assertThat(bus.heldHandlers()).isZero();
+    }
+
+    @Test
+    public void aSlowHandlingSwitchedOffStopsHoldingTheMessages() {
+        var slow = new SlowHandling(MessageMatch.of(OrderPlaced.class, customer), slowBy);
+        faults.switchOn(slow);
+        faults.switchOff(slow);
+
+        publishAs(customer, new OrderPlaced("free"));
+        bus.whenCaughtUp();
+
+        assertThat(handledMessages()).containsExactly(new OrderPlaced("free"));
+    }
+
+    @Test
     public void aFaultSwitchedOffStopsHittingTheMessages() {
         var twice = new DeliverTwice(MessageMatch.of(OrderPlaced.class, customer));
         faults.switchOn(twice);
@@ -194,13 +240,17 @@ public abstract class MessageFaultsTests {
         assertThat(handledMessages()).containsExactly(new OrderPlaced("order-1"));
     }
 
+    protected CompletableFuture<Void> publishingAsync(String customerId, Object message) {
+        return CompletableFuture.runAsync(() -> publishAs(customerId, message));
+    }
+
     protected void publishAs(String customerId, Object message) {
         try (var _ = messageContext.forCustomer(customerId)) {
             bus.publish(List.of(message));
         }
     }
 
-    private List<Object> handledMessages() {
+    protected List<Object> handledMessages() {
         return handled.stream().map(MessageEnvelope::message).toList();
     }
 }

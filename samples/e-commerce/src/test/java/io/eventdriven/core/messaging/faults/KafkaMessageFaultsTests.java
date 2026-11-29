@@ -1,5 +1,6 @@
 package io.eventdriven.core.messaging.faults;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import io.eventdriven.core.messaging.MessageBus;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Supplier;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 public class KafkaMessageFaultsTests extends BrokerMessageFaultsTests {
@@ -42,6 +44,21 @@ public class KafkaMessageFaultsTests extends BrokerMessageFaultsTests {
         bus.start();
 
         return bus;
+    }
+
+    @Test
+    public void twoConsumersPerQueueGiveTheQueuesGroupTwoMembersUntilTheyAreSwitchedOff() {
+        assertThat(KafkaTopics.membersOf(bootstrapServers, orders)).isEqualTo(1);
+
+        bus.consumersPerQueue(2);
+        await().atMost(Duration.ofSeconds(60))
+                .untilAsserted(() -> assertThat(KafkaTopics.membersOf(bootstrapServers, orders))
+                        .isEqualTo(2));
+
+        bus.consumersPerQueue(1);
+        await().atMost(Duration.ofSeconds(60))
+                .untilAsserted(() -> assertThat(KafkaTopics.membersOf(bootstrapServers, orders))
+                        .isEqualTo(1));
     }
 
     @Override

@@ -106,10 +106,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: app
+          - context: samples/e-commerce
+            target: app
             image: ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce
-          - target: eventcatalog
+          - context: samples/e-commerce
+            target: eventcatalog
             image: ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce-eventcatalog
+          - context: samples/e-commerce/mcp/rabbitmq
+            target: ''
+            image: ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce-rabbitmq-mcp
 
     env:
       PUBLISH: ${{ github.event_name == 'push' && github.repository == 'oskardudycz/EventSourcing.JVM' }}
@@ -132,7 +137,7 @@ jobs:
       - name: Build for amd64 and arm64, and publish on push
         uses: docker/build-push-action@v7
         with:
-          context: samples/e-commerce
+          context: ${{ matrix.context }}
           target: ${{ matrix.target }}
           platforms: linux/amd64,linux/arm64
           push: ${{ env.PUBLISH == 'true' }}

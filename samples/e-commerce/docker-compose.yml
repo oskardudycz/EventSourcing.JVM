@@ -244,7 +244,7 @@ services:
 
   rabbitmq-mcp:
     profiles: [ workshop, workshop-services ]
-    image: e-commerce-rabbitmq-mcp:${ECOMMERCE_IMAGE_TAG:-latest}
+    image: ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce-rabbitmq-mcp:${ECOMMERCE_IMAGE_TAG:-latest}
     build:
       context: ./mcp/rabbitmq
     ports:
@@ -296,7 +296,7 @@ services:
   shopper:
     profiles: [ workshop ]
     image: ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce:${ECOMMERCE_IMAGE_TAG:-latest}
-    entrypoint: [ "java", "-cp", "e-commerce.jar", "-Dloader.main=io.eventdriven.ecommerce.workshop.shopper.Shopper", "org.springframework.boot.loader.launch.PropertiesLauncher" ]
+    entrypoint: [ "java", "-cp", ".", "-Dloader.main=io.eventdriven.ecommerce.workshop.shopper.Shopper", "org.springframework.boot.loader.launch.PropertiesLauncher" ]
     environment:
       SHOP_URL: http://ecommerce:8080
       WORKSHOP_SCENARIO:

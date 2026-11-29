@@ -11,10 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.context.TestPropertySource;
 
-@TestPropertySource(properties = "workshop.scenario=tools")
-public class ToolsScenarioTests extends ScenarioSpecification {
+public abstract class ToolsScenarioTests extends ScenarioSpecification {
+    private final TestStep workshopRuns = theWorkshopRuns("tools");
+
     private static final List<String> channels = List.of(
             "orders-internal", "payments-requests", "payments-responses", "shipments-requests", "shipments-responses");
 
@@ -22,7 +22,7 @@ public class ToolsScenarioTests extends ScenarioSpecification {
     public void aPurchaseShowsInEveryStore() {
         var purchase = anotherCustomersPurchase();
 
-        given(purchase.paid())
+        given(scenario(workshopRuns, purchase.paid()))
                 .when(sendPackage(purchase.orderId()))
                 .then(
                         expectMetric(

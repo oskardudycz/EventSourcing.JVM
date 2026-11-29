@@ -19,6 +19,7 @@ public class ShopVisitor {
     private final RestTestClient client;
     private String loginCookie = "";
     private String productsPage = "";
+    private String sessionCookie = "";
 
     public ShopVisitor(RestTestClient client) {
         this.client = client;
@@ -46,6 +47,28 @@ public class ShopVisitor {
                 .cookie(loginCookieName, loginCookie)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body("productId=%s&quantity=1".formatted(productId));
+    }
+
+    public TestStep checksOutOnTheCartPage(long version) {
+        return (TestAction) () -> {
+            var result = client.post()
+                    .uri("/shop/customers/{customerId}/cart/checkout", customerId())
+                    .cookie(loginCookieName, loginCookie)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body("version=" + version)
+                    .exchange()
+                    .returnResult();
+            var session = result.getResponseCookies().getFirst("JSESSIONID");
+
+            sessionCookie = session == null ? "" : session.getValue();
+        };
+    }
+
+    public TestRequest opensTheCartPage() {
+        return request -> request.get()
+                .uri("/shop/customers/{customerId}/cart", customerId())
+                .cookie(loginCookieName, loginCookie)
+                .cookie("JSESSIONID", sessionCookie);
     }
 
     public TestRequest opensTheDeveloperTools() {

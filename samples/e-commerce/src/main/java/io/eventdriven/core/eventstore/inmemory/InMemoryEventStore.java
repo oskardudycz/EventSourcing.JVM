@@ -301,7 +301,11 @@ public class InMemoryEventStore implements EventStore {
     private synchronized void deliverAgain() {
         if (dispatching) return;
 
-        do dispatch();
-        while (subscribers.stream().anyMatch(subscriber -> subscriber.progress.isRetrying()));
+        dispatch();
+        for (var attempt = 1; attempt < failedAfterAttempts && anySubscriberIsFailing(); attempt++) dispatch();
+    }
+
+    private boolean anySubscriberIsFailing() {
+        return subscribers.stream().anyMatch(subscriber -> subscriber.progress.isFailing());
     }
 }

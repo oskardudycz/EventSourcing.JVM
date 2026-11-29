@@ -90,10 +90,10 @@ public final class SubscriptionProgress implements Subscription {
         }
     }
 
-    public boolean isRetrying() {
+    public boolean isFailing() {
         lock.lock();
         try {
-            return failing != null && failed == null;
+            return failing != null;
         } finally {
             lock.unlock();
         }
@@ -112,7 +112,7 @@ public final class SubscriptionProgress implements Subscription {
         lock.lock();
         try {
             while (handled == null || handled.compareTo(checkpoint) < 0) {
-                if (failed != null && failures > failuresBefore) return Optional.of(failed);
+                if (failed != null && failures - failuresBefore >= failedAfterAttempts) return Optional.of(failed);
 
                 if (remaining <= 0)
                     throw new IllegalStateException(

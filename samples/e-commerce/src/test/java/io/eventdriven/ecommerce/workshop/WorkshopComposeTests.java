@@ -156,6 +156,8 @@ public class WorkshopComposeTests {
         assertThat(services.path("ecommerce").path("image").asString()).isEqualTo(RunningWorkshop.IMAGE + ":0123abc");
         assertThat(services.path("eventcatalog").path("image").asString())
                 .isEqualTo(RunningWorkshop.EVENTCATALOG_IMAGE + ":0123abc");
+        assertThat(services.path("rabbitmq-mcp").path("image").asString())
+                .isEqualTo(RunningWorkshop.RABBITMQ_MCP_IMAGE + ":0123abc");
     }
 
     @Test
