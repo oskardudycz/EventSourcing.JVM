@@ -9,7 +9,7 @@ Words from the kit's list used here: [at-least-once delivery](../README.md#at-le
 - `payments-responses` has **two** messages of Dan's `PaymentAuthorized`, with the **same** `messageId`.
 - Loki shows "Subscription 'payments-external' failed; it continues from its checkpoint in … ms". The store subscription `payments-external` reads the payment module's events and sends its answers to the other modules. It had already sent Dan's `PaymentAuthorized` when its transaction failed, before it could save its checkpoint. So it read the same event again from its old checkpoint, and sent it again.
 - Both `forward PaymentExternalEventForwarder` spans succeeded. The failure isn't in a span, only in the log, because it happened after the handler, when the transaction was committed.
-- The orders module handled two `RecordOrderPaymentAuthorization` commands. The first stored `OrderPaymentAuthorized` and `OrderConfirmed`. The second stored nothing.
+- The orders module handled two `RecordOrderPaymentAuthorization` commands. The first stored `OrderPaymentAuthorized`, and `OrderConfirmed` too if his stock was already reserved: for example from version `0` to `1`, or from `1` to `3`. The second has the same version before and after, and stored nothing.
 
 **Why it did no harm**
 
@@ -28,7 +28,7 @@ Read more: [Checkpointing the message processing](https://event-driven.io/en/che
 - Loki shows the errors from sending, and each subscription's "failed; it continues from its checkpoint".
 - `messages` has your `ShoppingCartCheckedOut`. When you run "Subscription checkpoints" twice, a minute apart, those subscriptions' `last_processed_position` stays the same, while `last_position_in_store` grows with every checkout.
 - When the outage ends, the subscriptions continue from their checkpoints and send everything that waited. The waiting orders are placed, and the lag goes down.
-- If you stop the real broker with `docker compose stop kafka`, the Kafka client's own errors show in the logs: sending fails after about 4 seconds, and the consumers lose their connection. When the broker is back, the orders are placed the same way.
+- If you stop the real broker with `docker compose stop kafka`, the Kafka client's own error shows in the logs: sending fails after 4 seconds, with "Expiring 1 record(s) for <topic>-<partition>:4000 ms has passed since batch creation". The consumers losing their connection doesn't show, because the client logs it as a warning, and the shop logs only the errors of its libraries. When the broker is back, the orders are placed the same way.
 
 **Why nothing was lost**
 
@@ -40,7 +40,7 @@ The sample's README explains it in [Delivering messages reliably](../../README.m
 
 **What you find**
 
-- The `ReserveStock` of Eva's order was handled **three times**: once, then again after about 1 second, then again about 2 seconds later. Each try failed, because the warehouse's stock check failed for her.
+- The `ReserveStock` of Eva's order was handled **three times**: once, then again 1 to 1.5 seconds later, then again 1 to 3 seconds later. The wait doubles each time, from 1 second, and a random part, the jitter, keeps many failing messages from retrying at the same moment. Each try failed, because the warehouse's stock check failed for her.
 - After the last try, it went to `shipments-requests-dlt` on Kafka, with the error message in the `kafka_dlt-exception-message` header. On RabbitMQ, it is in `shipments-requests-dlq`, and only its `x-death` header says what happened: rejected, from which queue, and how many times. RabbitMQ doesn't keep the error message.
 - The alert **Dead letters** fired at once. Eva's order stays in **Processing**: she paid, but nobody reserved her products.
 - After you turn the fault off and publish the same `ReserveStock` again, the stock is reserved, and her order is confirmed.
