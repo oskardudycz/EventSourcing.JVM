@@ -16,11 +16,13 @@ import io.eventdriven.ecommerce.payments.PaymentFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.Duration;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -38,9 +40,15 @@ public class OrdersController {
     private final PaymentFacade payments;
     private final CustomerOrders customerOrders;
     private final OrderStatuses orderStatuses;
+    private final Duration longPollingDeadline;
 
     public OrdersController(
-            OrderFacade orders, PaymentFacade payments, CustomerOrders customerOrders, OrderStatuses orderStatuses) {
+            OrderFacade orders,
+            PaymentFacade payments,
+            CustomerOrders customerOrders,
+            OrderStatuses orderStatuses,
+            @Value("${api.long-polling.deadline}") Duration longPollingDeadline) {
+        this.longPollingDeadline = longPollingDeadline;
         this.orders = orders;
         this.payments = payments;
         this.customerOrders = customerOrders;
@@ -60,7 +68,10 @@ public class OrdersController {
             @PathVariable String orderId,
             @RequestHeader(name = HttpHeaders.IF_NONE_MATCH, required = false) @Nullable String ifNoneMatch) {
         return ConditionalRead.newerThan(
-                ifNoneMatch, () -> findStatus(customerId, orderId), () -> notFoundOrNotCaughtUp(customerId, orderId));
+                ifNoneMatch,
+                () -> findStatus(customerId, orderId),
+                () -> notFoundOrNotCaughtUp(customerId, orderId),
+                longPollingDeadline);
     }
 
     @PostMapping("/{orderId}/cancel")
@@ -115,7 +126,7 @@ public class OrdersController {
     }
 
     private OrderStatus statusOf(UUID customerId, String orderId) {
-        return LongPolling.retryIfNotFound(() -> findStatus(customerId, orderId))
+        return LongPolling.retryIfNotFound(() -> findStatus(customerId, orderId), longPollingDeadline)
                 .orElseThrow(() -> notFoundOrNotCaughtUp(customerId, orderId));
     }
 

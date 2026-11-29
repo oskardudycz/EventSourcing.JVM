@@ -1,27 +1,57 @@
 # Light and dark side of event-driven architecture: the self-paced kit
 
-The e-commerce sample shows what event-driven architecture gives you: correlation and causation ids, idempotent handlers, at-least-once delivery with the event store as the outbox, dead letters, long polling, compensation, deadlines, traces, metrics and logs. This kit makes it go wrong on purpose, while it runs, so you can see what each of those does when it matters.
+The e-commerce sample shows what event-driven architecture gives you: correlation and causation ids, idempotent handlers, at-least-once delivery, dead letters, long polling, compensation, deadlines, traces, metrics and logs. This kit makes it go wrong on purpose, while it runs, so you can see what each of those does when it matters.
 
 Each exercise starts the shop with a *scenario*. A scenario switches on faults at the edges of the system (the message bus, the event store's database, the payment provider and the warehouse) for a few *named customers*. A program called the shopper keeps buying in the shop, as people do, and plays the named customers at fixed moments. So the faults happen the same way on every machine, and the dashboards and alerts have real traffic to show.
 
-You then find out what happened: by hand in the browser tools, and with an AI agent that reads the same data through MCP servers. For each case you explain either what broke or why nothing broke.
+You then find out what happened: by hand in the browser tools, and with an AI agent that reads the same data through MCP servers.
 
 - [Light and dark side of event-driven architecture: the self-paced kit](#light-and-dark-side-of-event-driven-architecture-the-self-paced-kit)
   - [Exercises](#exercises)
+  - [Working through an exercise](#working-through-an-exercise)
+    - [Working on an incident](#working-on-an-incident)
   - [What you need](#what-you-need)
   - [Start the workshop](#start-the-workshop)
   - [The browser tools](#the-browser-tools)
   - [The agent and its MCP servers](#the-agent-and-its-mcp-servers)
   - [Named customers](#named-customers)
+  - [Words we use](#words-we-use)
 
 ## Exercises
 
-Do them in this order. Each folder has a `README.md` with the task and a `SOLUTION.md` with the answers. Read the solution only after you tried.
+Do them in this order. Each folder has a `README.md` with the exercise, and a `SOLUTION.md` with the answers and the evidence. The exercises use the same words for the same ideas; [Words we use](#words-we-use) defines them.
 
-1. [Tools](./e01_tools/): find one purchase in every tool, answer questions from the documentation only, and check what an agent tells you.
-2. [Correlation](./e02_correlation/): follow the correlation and causation ids of a purchase, and find where a trace breaks while the ids hold.
-3. [Idempotency](./e03_idempotency/): send duplicates and late messages yourself, and prove that duplicates nobody noticed changed nothing.
-4. [Delivery guarantees](./e04_delivery-guarantees/): at-least-once delivery after a failed checkpoint, the event store as the outbox while the broker is down, a dead letter, and a subscription stuck on one event.
+- **1. [Tools](./e01_tools/):** find one purchase in every tool, answer questions from the documentation only, and check what an agent tells you.
+- **2. [Observability](./e02_observability/):** what the dashboards, the alerts and the traces tell you about a purchase, how its messages are linked, and a purchase whose trace falls apart.
+- **3. [Idempotency](./e03_idempotency/):** send duplicates and late messages yourself, and find out from evidence whether duplicates nobody noticed changed anything.
+- **4. [Delivery guarantees](./e04_delivery-guarantees/):** a message that comes twice, a broker that is down while customers shop, an order that stays in Processing, and order pages that stop updating.
+- **5. [Concurrency and consistency](./e05_concurrency-and-consistency/):** two tabs on one cart, and an order page that is behind what was just written.
+- **6. [Ordering](./e06_ordering/):** answers that arrive in either order, a customer who cancels while answers are on their way, two consumers on one queue, and a package delivered before it was sent.
+- **7. [Compensation and deadlines](./e07_compensation-and-deadlines/):** a step that fails after others succeeded, a charge refused after the package left, and a warehouse that never answers.
+- **8. Events versioning** comes in a later version of the kit.
+- **9. Incidents:** a ticket with a symptom only, for a case from the exercises above: [incident-01](./incident-01/), [incident-02](./incident-02/), [incident-03](./incident-03/), [incident-04](./incident-04/), [incident-05](./incident-05/), [incident-06](./incident-06/). You check the agent's answer against the evidence, with one MCP server and with all of them.
+- **10. [Tests](./e10_tests/):** tests that check a purchase's trace and its ids, and why one check isn't enough.
+
+## Working through an exercise
+
+Work in a group of two to four people if you can. Everyone runs the shop on their own machine, and the group goes through the tasks together. You can also work alone.
+
+For each case, you answer two questions: what happened, and does anything need to change? Sometimes the shop handled the fault as it was designed to, and you explain what handled it. Sometimes something has to change, in the code, in the outside world or in what a person does, and you say what, and what it costs. Either way, you say what shows your answer: a span, a stored event, a message on the broker, a log line or a panel.
+
+Each exercise has the same parts:
+
+- **From your own work:** a question about a system you work on. In a group, each person answers it in a sentence or two.
+- **Why:** the problem, the goal and the background. It doesn't give the answers: you find them.
+- **Start:** the scenario to start, and the named customers it plays.
+- **Tasks:** what to look at, and questions to answer from what you see. Each task has a hint that says where to look, if you get stuck.
+- **The ticket:** a question from support or finance, answered from what you found.
+- **Ask the agent:** the agent gets the same questions, and you check its answers against your evidence.
+- **Wrap up:** the group agrees on its answers, and on what shows each one. If other groups did the same exercise, compare answers, and ask each other what shows them. On your own, write your answers down.
+- **Solution:** read it last. It explains what happened and why, with links to the code and to the articles.
+
+### Working on an incident
+
+An incident has only a ticket: a symptom, a customer and a question. Work from the symptom inward. Find the customer's purchase in the traces, narrow it down with what the spans carry, and look at the stored events and the broker where the traces stop. Before you answer, check whether it's this customer only or others too. [When Logs and metrics are not enough](https://event-driven.io/en/when-logs-and-metrics-arent-enough/) walks through the same steps for a call at 2 a.m.
 
 ## What you need
 
@@ -37,13 +67,13 @@ Open only this sample's folder, `samples/e-commerce`, in your terminal and in yo
 Each exercise names its scenario. Start it with Docker only:
 
 ```shell
-WORKSHOP_SCENARIO=correlation docker compose --profile workshop up
+WORKSHOP_SCENARIO=observability docker compose --profile workshop up
 ```
 
 Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
 
 ```shell
-./gradlew workshop -Pscenario=correlation
+./gradlew workshop -Pscenario=observability
 ```
 
 Both ways use Kafka. Add `MESSAGING_BUS=rabbitmq` (Docker) or `-Pbus=rabbitmq` (Gradle) to use RabbitMQ; every scenario works on both. The event store is PostgreSQL. The deadlines are short, so they pass within a session: a payment times out after 5 minutes, the provider holds the money for 10 minutes, a customer whose payment failed has 10 minutes to pay again, and the workers look for what is due every 15 seconds.
@@ -54,7 +84,7 @@ To switch to another scenario, stop the workshop and start it again with the new
 docker compose --profile workshop down -v
 ```
 
-The first start pulls the images and builds the RabbitMQ MCP server's image, which takes a few minutes. [HOWTO.md](../HOWTO.md#start-it-with-docker-only) has the details: the image tag, building the images locally, and the port variables.
+The first start pulls the images, which takes a few minutes. [HOWTO.md](../HOWTO.md#start-it-with-docker-only) has the details: the image tag, building the images locally, and the port variables.
 
 ## The browser tools
 
@@ -93,7 +123,12 @@ Codex and OpenCode speak only Streamable HTTP, and Postgres MCP Pro and Kafbat U
 
 The agent also reads the sample's instructions, `AGENTS.md` in `samples/e-commerce` (Claude Code through `CLAUDE.md`): what the sample is, where the documentation is, and how to use each server. You don't need to explain the sample to it.
 
-An agent is good at combining sources fast, and it is wrong in a confident voice. Each exercise's "Ask the agent" part says what to ask, and which server and call should give the evidence. Check each claim against that evidence.
+The agent reads the same data as you, from all four servers. Its answers can still contain claims that no data backs. So each exercise works in this order:
+
+1. Find the evidence yourself first, in the browser tools. You then know what the answer looks like and where it lives.
+2. Ask the agent the exercise's question. Don't tell it what you found.
+3. Check each of its claims: which span, row, record or log line backs it? A claim without evidence is a guess, however well written.
+4. Read `SOLUTION.md` last. For each question, it says what each server can show, and the facts to check the agent's answer against.
 
 If you changed a port with its variable, for example `GRAFANA_MCP_PORT`, change it in your agent's config file too. Run your agent on your machine, next to the browser: the configs connect to `localhost`, which inside a dev container is the container itself.
 
@@ -102,3 +137,63 @@ If you changed a port with its variable, for example `GRAFANA_MCP_PORT`, change 
 A scenario's faults hit only its named customers. Each exercise lists its named customers with their ids, which are the same on every machine, and when the shopper plays them after it starts. Everybody else, you included, shops normally. A customer's first order is `urn:ecommerce:order:<customer id>-1`, its payment `urn:ecommerce:payment:<customer id>-1` and its shipment `urn:ecommerce:shipment:<customer id>-1`. Their streams in the event store are `Order-<customer id>-1`, `Payment-<customer id>-1` and `Shipment-<customer id>-1`. A customer who buys again gets `-2`, `-3` and so on.
 
 Your own customer id is in the shop's address after you log in, for example `/shop/customers/<your customer id>/products`. Each login gets a new random id.
+
+## Words we use
+
+The exercises use these words, each in one meaning. When an exercise uses one, it links here.
+
+### At-least-once delivery
+
+The broker or a forwarder delivers a message again until it knows it was handled, so a message is never lost and sometimes comes twice. "Duplication in distributed systems is not a bug; it is an expected side effect of ensuring reliability and fault tolerance." Exactly-once *delivery* isn't on offer; exactly-once *processing* is what you build from at-least-once delivery and [idempotent handling](#idempotent-handling). Read [Deduplication in Distributed Systems](https://event-driven.io/en/deduplication-in-distributed-systems/) and [Outbox, Inbox patterns and delivery guarantees explained](https://event-driven.io/en/outbox_inbox_patterns_and_delivery_guarantees_explained/).
+
+### Idempotent handling
+
+Handling the same message again leaves the same state, so a copy changes nothing: a payment authorization that arrives twice still holds the money once. Read [Idempotent Command Handling](https://event-driven.io/en/idempotent_command_handling/) and the [Idempotency guide](https://event-driven.io/en/guides/idempotency/).
+
+### Predictable ids
+
+Ids that a module can compute from what it already knows, before the record exists, instead of drawing a random one. Every module that knows the inputs gets the same id. Read [Predictable Identifiers: Enabling True Module Autonomy](https://event-driven.io/en/predictable-identifiers-enabling/).
+
+### Correlation id and causation id
+
+Every message carries its own id, a *correlation id* shared by everything one action caused, such as one click on **Check out**, and a *causation id*, the id of the message that caused it. Read [Set up OpenTelemetry with Event Sourcing and Marten](https://event-driven.io/en/set_up_opentelemetry_wtih_event_sourcing_and_marten/).
+
+### Trace context
+
+The `traceparent` header that OpenTelemetry passes along with a request or a message, so the spans of one request across modules join one trace in Tempo. Read [Set up OpenTelemetry with Event Sourcing and Marten](https://event-driven.io/en/set_up_opentelemetry_wtih_event_sourcing_and_marten/) and [When Logs and metrics are not enough](https://event-driven.io/en/when-logs-and-metrics-arent-enough/).
+
+### Outbox pattern
+
+The outbox pattern stores the state change and the message to publish in one transaction, and publishes later, so an unreachable broker loses nothing. Read [Outbox, Inbox patterns and delivery guarantees explained](https://event-driven.io/en/outbox_inbox_patterns_and_delivery_guarantees_explained/).
+
+### Store subscription and checkpoint
+
+A store subscription is a named reader of the event store, such as `order-statuses` or `payments-external`. Its *checkpoint* in `processor_checkpoints` says how far it got. Read [Checkpointing the message processing](https://event-driven.io/en/checkpointing_message_processing/).
+
+### Dead letter
+
+A message that failed every retry, moved aside to its own queue or topic, `<queue>-dlt` on Kafka and `<queue>-dlq` on RabbitMQ. It's only useful if someone watches it and handles what lands there. Read [On rebuilding read models, Dead-Letter Queues and Why Letting Go is Sometimes the Answer](https://event-driven.io/en/rebuilding_read_models_skipping_events/) and [Requeuing Roulette in Event-Driven Architecture and Messaging](https://event-driven.io/en/requeuing_roulette_in_messaging/).
+
+### Our facts and their rumours
+
+An event a module stored itself is a fact for it: an *internal event*. What another module or an outside system tells it is a rumour: "The events from external systems are rumours at best. We need to interpret them to make them (our) facts." What a module publishes for the others is an *external event*. Read [Dealing with Race Conditions in Event-Driven Architecture with Read Models](https://event-driven.io/en/dealing_with_race_conditions_in_eda_using_read_models/) and [Internal and external events, or how to design event-driven API](https://event-driven.io/en/internal_external_events/).
+
+### Summary event
+
+An external event that carries the result of many internal ones, so readers don't have to rebuild it from the steps: one `PaymentFailed` for the several ways a payment can fail. Read [Internal and external events, or how to design event-driven API](https://event-driven.io/en/internal_external_events/) and [Events should be as small as possible, right?](https://event-driven.io/en/events_should_be_as_small_as_possible/).
+
+### Revision and global position
+
+The *revision* of a record is a number that grows by one with each change of that record, such as the version of one order's stream. The *global position* orders events across all streams. Global positions are "useful for knowing the order of things", but "they're monotonic but may have gaps". Read [Handling Events Coming in an Unknown Order](https://event-driven.io/en/strict_ordering_in_event_handling/) and [Let's talk about positions in event stores](https://event-driven.io/en/lets_talk_about_positions_in_event_stores/).
+
+### Queue order and processing order
+
+"We actually have two orders in messaging systems": the order in which messages were put into a queue, and the order in which they were processed. With one consumer per queue they are the same. With more consumers, or when a failed message is put back, they differ. Between two queues there is no order at all: "you won't get any ordering guarantee between different queues" ([Dealing with Race Conditions in Event-Driven Architecture with Read Models](https://event-driven.io/en/dealing_with_race_conditions_in_eda_using_read_models/)). Read [Requeuing Roulette in Event-Driven Architecture and Messaging](https://event-driven.io/en/requeuing_roulette_in_messaging/) and the [Events Ordering guide](https://event-driven.io/en/guides/events-ordering/).
+
+### Causally related messages
+
+Messages where one only makes sense after the other: a deposit only after the account was opened, a payment's capture only after its authorization. The article calls them *causally correlated*. Messages that aren't causally related can be processed in any order and in parallel. Read [Requeuing Roulette in Event-Driven Architecture and Messaging](https://event-driven.io/en/requeuing_roulette_in_messaging/).
+
+### Grouping key
+
+The value that keeps causally related messages together and in order, while different groups run in parallel, such as an order id: the message group id in SQS FIFO, the session in Azure Service Bus, the record key in Kafka. Grouping costs throughput: "A slow task in one group delays all subsequent tasks in that group." Read [Ordering, Grouping and Consistency in Messaging systems](https://event-driven.io/en/ordering-grouping-and-consistency/).

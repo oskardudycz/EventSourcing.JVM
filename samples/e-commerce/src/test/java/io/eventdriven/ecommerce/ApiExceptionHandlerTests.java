@@ -10,7 +10,7 @@ import org.springframework.http.HttpStatus;
 public class ApiExceptionHandlerTests {
     @Test
     public void aViewThatHasNotCaughtUpYetAsksTheClientToRetryInASecond() {
-        var response = new ApiExceptionHandler()
+        var response = new ApiExceptionHandler(java.time.Duration.ofSeconds(1))
                 .viewNotCaughtUp(new ViewNotCaughtUpException("Order 'o-1' is still being processed"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);

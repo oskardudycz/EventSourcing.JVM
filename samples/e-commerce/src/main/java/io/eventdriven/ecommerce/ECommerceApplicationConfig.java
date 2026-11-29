@@ -24,6 +24,7 @@ import io.eventdriven.core.messaging.versioning.MessageTypeMapper;
 import io.eventdriven.core.processing.RetryBackOff;
 import io.eventdriven.core.projections.ProjectionsDatabaseConfig;
 import io.eventdriven.core.subscriptions.SubscriptionCheckpoints;
+import io.eventdriven.core.time.ClockHolds;
 import io.eventdriven.ecommerce.payments.sandbox.SandboxPaymentGateway;
 import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
@@ -119,8 +120,13 @@ public class ECommerceApplicationConfig {
     }
 
     @Bean
-    SubscriptionFaults subscriptionFaults() {
-        return new SubscriptionFaults();
+    ClockHolds clockHolds(Supplier<OffsetDateTime> clock) {
+        return new ClockHolds(clock);
+    }
+
+    @Bean
+    SubscriptionFaults subscriptionFaults(ClockHolds holds) {
+        return new SubscriptionFaults(holds);
     }
 
     @Bean
@@ -218,7 +224,8 @@ public class ECommerceApplicationConfig {
             List<MessageRoutes> routes,
             List<MessageChannel> channels,
             List<MessageQueue> queues,
-            MessageFaults faults) {
+            MessageFaults faults,
+            ClockHolds holds) {
         var bus = switch (type) {
             case "in-memory" -> new InMemoryMessageBus(messageContext, routes, channels, queues);
             case "kafka" ->
@@ -252,7 +259,7 @@ public class ECommerceApplicationConfig {
             default -> throw Settings.unknownValue("messaging.bus", type, "in-memory", "kafka", "rabbitmq");
         };
 
-        return new FaultyMessageBus(bus, faults, messageContext);
+        return new FaultyMessageBus(bus, faults, messageContext, holds);
     }
 
     @Bean

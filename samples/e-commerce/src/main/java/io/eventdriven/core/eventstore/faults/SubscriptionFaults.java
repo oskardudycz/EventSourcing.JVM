@@ -1,7 +1,10 @@
 package io.eventdriven.core.eventstore.faults;
 
 import io.eventdriven.core.messaging.MessageEnvelope;
+import io.eventdriven.core.time.ClockHolds;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -46,13 +49,39 @@ public class SubscriptionFaults {
 
     private record Failure(String subscription, String messageId) {}
 
+    private final ClockHolds holds;
     private final Set<Fault> switchedOn = ConcurrentHashMap.newKeySet();
     private final Map<String, List<Class<?>>> subscribed = new ConcurrentHashMap<>();
     private final Map<Delivery, AtomicInteger> deliveries = new ConcurrentHashMap<>();
     private final Set<Failure> failedOnce = ConcurrentHashMap.newKeySet();
 
+    public SubscriptionFaults() {
+        this(new ClockHolds(OffsetDateTime::now));
+    }
+
+    public SubscriptionFaults(ClockHolds holds) {
+        this.holds = holds;
+    }
+
+    boolean hasSlowWrites() {
+        return switchedOn.stream().anyMatch(SlowWrite.class::isInstance);
+    }
+
+    public int heldWrites() {
+        return holds.held();
+    }
+
+    void waitForTheHoldsThatAreDue(Instant deadline) {
+        holds.waitForTheHoldsThatAreDue(deadline);
+    }
+
     public void switchOn(Fault fault) {
         switchedOn.add(fault);
+    }
+
+    public void switchOffEverything() {
+        switchedOn.clear();
+        holds.clockMoved();
     }
 
     public void switchOff(Fault fault) {
@@ -105,7 +134,8 @@ public class SubscriptionFaults {
 
             for (var fault : hitting) {
                 switch (fault) {
-                    case SlowWrite slow -> sleep(slow.by());
+                    case SlowWrite slow ->
+                        holds.holdUntil(subscription, holds.now().plus(slow.by()), () -> switchedOn.contains(slow));
                     case FailEveryWrite _ -> throw writeFailed();
                     case FailOnceAfterHandling _ -> {
                         if (failedOnce.add(
@@ -118,14 +148,5 @@ public class SubscriptionFaults {
 
     private static TransientDataAccessResourceException writeFailed() {
         return new TransientDataAccessResourceException("The database connection was lost before the commit");
-    }
-
-    private static void sleep(Duration duration) {
-        try {
-            Thread.sleep(duration);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("The write was interrupted", e);
-        }
     }
 }

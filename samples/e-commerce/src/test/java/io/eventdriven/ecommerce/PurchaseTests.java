@@ -6,10 +6,15 @@ import static io.eventdriven.ecommerce.shipments.ShipmentRequests.*;
 import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.addProductItem;
 import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.addToCartOnPage;
 import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartRequests.checkOut;
+import static io.eventdriven.testing.messaging.HeldMessages.theMessageIsDelayed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpStatus.ACCEPTED;
 import static org.springframework.http.HttpStatus.SEE_OTHER;
 
+import io.eventdriven.core.messaging.faults.FaultyMessageBus;
+import io.eventdriven.core.messaging.faults.MessageFaults;
+import io.eventdriven.core.messaging.faults.MessageFaults.Delay;
+import io.eventdriven.core.messaging.faults.MessageFaults.MessageMatch;
 import io.eventdriven.ecommerce.orders.Order;
 import io.eventdriven.ecommerce.orders.OrderCommand.*;
 import io.eventdriven.ecommerce.orders.OrderEvent;
@@ -59,6 +64,12 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
     @Autowired
     private SandboxWarehouse warehouse;
 
+    @Autowired
+    private MessageFaults messageFaults;
+
+    @Autowired
+    private FaultyMessageBus faultyBus;
+
     protected final UUID customerId = UUID.randomUUID();
     private final ProductItem shoes = new ProductItem(UUID.randomUUID(), 2);
     private final double totalPrice = shoes.quantity() * unitPrice;
@@ -71,6 +82,9 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
     private final Shipment.ProductItem[] shipmentItems = {new Shipment.ProductItem(shoes.productId(), shoes.quantity())
     };
 
+    private final Delay stockReservationDelay =
+            new Delay(MessageMatch.of(StockReserved.class, customerId.toString()), Duration.ofSeconds(5));
+
     private OffsetDateTime now;
     private TestStep[] cartWithShoes;
     private TestStep[] checkedOutCart;
@@ -79,6 +93,7 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
     private TestStep[] sentOrder;
     private TestStep[] orderWithTimedOutPayment;
     private TestStep[] orderCanceledBeforeThePayment;
+    private TestStep[] orderCanceledWhileTheStockIsPending;
     private TestStep[] orderClosedUnpaidWhileTheRetriedPaymentWaits;
 
     @BeforeEach
@@ -91,6 +106,13 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
         sentOrder = scenario(paidOrder, warehouseSendsThePackage(shipmentId));
         orderWithTimedOutPayment = scenario(checkedOutCart, time.passes(paymentValidity));
         orderCanceledBeforeThePayment = scenario(orderWithOpenCheckout, cancelOrder(customerId, orderId));
+        orderCanceledWhileTheStockIsPending = scenario(
+                cartWithShoes,
+                theStockReservationDelayIsOn(),
+                waitingForNothing(checkOut(customerId, weakETag(0))),
+                waitingForNothing(orderIsPlaced()),
+                waitingForNothing(cancelOrder(customerId, orderId)),
+                theStockReservationIsHeldByTheDelay());
         orderClosedUnpaidWhileTheRetriedPaymentWaits = scenario(
                 paidOrder,
                 providerRefusesEverythingAfterAuthorizing(paymentId),
@@ -99,6 +121,18 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                 retryOrderPayment(customerId, orderId),
                 payNow(customerId, orderId, retriedPaymentId),
                 time.passes(Duration.ofHours(1)));
+    }
+
+    private TestStep theStockReservationDelayIsOn() {
+        return (TestAction) () -> messageFaults.switchOn(stockReservationDelay);
+    }
+
+    private TestStep theStockReservationIsHeldByTheDelay() {
+        return theMessageIsDelayed(faultyBus);
+    }
+
+    private TestStep orderIsPlaced() {
+        return repeatedUntilSuccessful(getOrderStatus(customerId, orderId));
     }
 
     @Test
@@ -430,6 +464,19 @@ public abstract class PurchaseTests extends ApiE2ESpecification {
                         expectAppended("PaymentCanceled", 1),
                         outcome ->
                                 assertThat(paymentGateway.callsFor(paymentId)).contains("cancel"));
+    }
+
+    @Test
+    public void aStockReservationThatArrivesAfterTheOrderWasCanceledIsReleased() {
+        given(orderCanceledWhileTheStockIsPending)
+                .when(time.passes(stockReservationDelay.by()))
+                .then(
+                        expectPublished(
+                                new StockReserved(shipmentId, orderReference, now),
+                                new RecordOrderStockReservation(orderId, shipmentId, now),
+                                new ReleaseStock(shipmentId)),
+                        expectAppended("OrderStockReleaseRequested", 1),
+                        expectAppended("StockReleased", 1));
     }
 
     @Test

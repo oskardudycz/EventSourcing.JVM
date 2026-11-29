@@ -19,6 +19,13 @@ public final class WorkshopRequests {
                 .body("on=" + on);
     }
 
+    public static TestRequest switchTwoConsumersPerQueue(boolean on) {
+        return request -> request.post()
+                .uri(developerTools + "/two-consumers-per-queue")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body("on=" + on);
+    }
+
     public static TestRequest logInAsNamedCustomer(String name) {
         return request -> request.post()
                 .uri("/shop/named-customers/login")

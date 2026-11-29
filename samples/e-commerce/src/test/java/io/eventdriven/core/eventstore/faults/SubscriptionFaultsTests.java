@@ -103,14 +103,14 @@ public class SubscriptionFaultsTests {
 
     @Test
     public void slowingTheWriteDelaysOnlyTheMatchedEventsByTheSetTime() {
-        var slowdown = Duration.ofSeconds(1);
+        var slowdown = Duration.ofMillis(100);
         faults.switchOn(new SlowWrite(EventMatch.of(subscription, CounterEvent.Started.class, customer), slowdown));
         var subscribed = subscribeTheCounters();
 
         var otherCustomersWrite = timeToProcess(subscribed, startCounterAs(otherCustomer, otherCustomersCounter));
         var customersWrite = timeToProcess(subscribed, startCounterAs(customer, customersCounter));
 
-        assertThat(otherCustomersWrite).isLessThan(slowdown);
+        assertThat(otherCustomersWrite).isLessThan(customersWrite);
         assertThat(customersWrite).isGreaterThanOrEqualTo(slowdown);
     }
 

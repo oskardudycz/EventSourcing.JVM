@@ -145,6 +145,7 @@ public record Order(
                         state.dueAt,
                         state.shipmentFailureReason);
             case OrderPaymentReleaseRequested ignored -> state.withPayment(PaymentProgress.Authorized);
+            case OrderStockReleaseRequested ignored -> state.withShipment(ShipmentProgress.Reserved);
             case OrderClosedUnpaid ignored -> state.withStatus(Status.ClosedUnpaid);
             case OrderCompleted ignored -> state.withStatus(Status.Completed);
             case OrderCanceled ignored -> state.withStatus(Status.Canceled);

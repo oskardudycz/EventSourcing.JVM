@@ -28,6 +28,8 @@ public class Shopper {
         OutOfStockCanceled,
         PaidOnly,
         CanceledThenPaid,
+        CanceledRightAfterCheckout,
+        PackageSentAndDeliveredAtOnce,
         PaidAgainAfterTheCaptureFailed
     }
 
@@ -164,6 +166,8 @@ public class Shopper {
             case BuysPaysAndGetsThePackageSent -> Goal.PackageSent;
             case BuysAndPays -> Goal.PaidOnly;
             case CancelsAndThenPays -> Goal.CanceledThenPaid;
+            case CancelsRightAfterCheckout -> Goal.CanceledRightAfterCheckout;
+            case BuysPaysAndGetsThePackageSentAndDeliveredAtOnce -> Goal.PackageSentAndDeliveredAtOnce;
             case PaysAgainAfterTheCaptureFailed -> Goal.PaidAgainAfterTheCaptureFailed;
         };
     }

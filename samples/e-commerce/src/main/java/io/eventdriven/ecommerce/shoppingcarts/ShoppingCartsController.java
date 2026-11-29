@@ -12,9 +12,11 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.net.URI;
+import java.time.Duration;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ETag;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -31,9 +33,14 @@ public class ShoppingCartsController {
     private final ShoppingCartFacade shoppingCarts;
     private final CustomerShoppingCarts customerShoppingCarts;
     private final Carts carts;
+    private final Duration longPollingDeadline;
 
     public ShoppingCartsController(
-            ShoppingCartFacade shoppingCarts, CustomerShoppingCarts customerShoppingCarts, Carts carts) {
+            ShoppingCartFacade shoppingCarts,
+            CustomerShoppingCarts customerShoppingCarts,
+            Carts carts,
+            @Value("${api.long-polling.deadline}") Duration longPollingDeadline) {
+        this.longPollingDeadline = longPollingDeadline;
         this.shoppingCarts = shoppingCarts;
         this.customerShoppingCarts = customerShoppingCarts;
         this.carts = carts;
@@ -47,7 +54,8 @@ public class ShoppingCartsController {
         return ConditionalRead.newerThan(
                 ifNoneMatch,
                 () -> customerShoppingCarts.currentOf(customerId).flatMap(carts::get),
-                () -> noOpenCart(customerId));
+                () -> noOpenCart(customerId),
+                longPollingDeadline);
     }
 
     @PostMapping("/product-items")
@@ -110,7 +118,7 @@ public class ShoppingCartsController {
     }
 
     private ShoppingCart.Id currentCartOf(UUID customerId) {
-        return LongPolling.retryIfNotFound(() -> customerShoppingCarts.currentOf(customerId))
+        return LongPolling.retryIfNotFound(() -> customerShoppingCarts.currentOf(customerId), longPollingDeadline)
                 .orElseThrow(() -> noOpenCart(customerId));
     }
 

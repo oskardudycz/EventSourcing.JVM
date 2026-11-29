@@ -198,7 +198,8 @@ public class OrdersConfig {
                         OrderPaymentDue.class,
                         OrderPaymentRetried.class,
                         OrderCanceled.class,
-                        OrderPaymentReleaseRequested.class),
+                        OrderPaymentReleaseRequested.class,
+                        OrderStockReleaseRequested.class),
                 envelope -> {
                     switch (envelope.message()) {
                         case OrderPlaced event -> saga.onOrderPlaced(event);
@@ -207,6 +208,7 @@ public class OrdersConfig {
                         case OrderPaymentRetried event -> saga.onOrderPaymentRetried(event);
                         case OrderCanceled event -> saga.onOrderCanceled(event);
                         case OrderPaymentReleaseRequested event -> saga.onOrderPaymentReleaseRequested(event);
+                        case OrderStockReleaseRequested event -> saga.onOrderStockReleaseRequested(event);
                         default ->
                             throw new IllegalArgumentException("Unexpected event %s".formatted(envelope.message()));
                     }

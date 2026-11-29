@@ -56,6 +56,10 @@ public final class RabbitMQQueues implements AutoCloseable {
         return ((Number) admin.getQueueProperties(queue).get(RabbitAdmin.QUEUE_MESSAGE_COUNT)).intValue();
     }
 
+    public int consumerCount(String queue) {
+        return ((Number) admin.getQueueProperties(queue).get(RabbitAdmin.QUEUE_CONSUMER_COUNT)).intValue();
+    }
+
     public void send(String exchange, String routingKey, Message message) {
         template.send(exchange, routingKey, message);
     }

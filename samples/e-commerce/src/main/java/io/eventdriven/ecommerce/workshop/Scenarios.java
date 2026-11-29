@@ -2,7 +2,9 @@ package io.eventdriven.ecommerce.workshop;
 
 import static io.eventdriven.ecommerce.workshop.Scenario.Plays.BuysAndPays;
 import static io.eventdriven.ecommerce.workshop.Scenario.Plays.BuysPaysAndGetsThePackageSent;
+import static io.eventdriven.ecommerce.workshop.Scenario.Plays.BuysPaysAndGetsThePackageSentAndDeliveredAtOnce;
 import static io.eventdriven.ecommerce.workshop.Scenario.Plays.CancelsAndThenPays;
+import static io.eventdriven.ecommerce.workshop.Scenario.Plays.CancelsRightAfterCheckout;
 import static io.eventdriven.ecommerce.workshop.Scenario.Plays.PaysAgainAfterTheCaptureFailed;
 import static io.eventdriven.ecommerce.workshop.Scenario.Switch.AlwaysOn;
 import static io.eventdriven.ecommerce.workshop.Scenario.Switch.OffAtStart;
@@ -18,11 +20,13 @@ import io.eventdriven.core.messaging.faults.MessageFaults.DeliverTwice;
 import io.eventdriven.core.messaging.faults.MessageFaults.FailEveryPublish;
 import io.eventdriven.core.messaging.faults.MessageFaults.MessageMatch;
 import io.eventdriven.core.messaging.faults.MessageFaults.RemoveTraceContext;
+import io.eventdriven.core.messaging.faults.MessageFaults.SlowHandling;
 import io.eventdriven.ecommerce.orders.OrderEvent.OrderConfirmed;
 import io.eventdriven.ecommerce.orders.OrderEvent.OrderPaymentCaptured;
 import io.eventdriven.ecommerce.payments.PaymentEvent;
 import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent;
 import io.eventdriven.ecommerce.payments.sandbox.SandboxPaymentGateway;
+import io.eventdriven.ecommerce.shipments.ShipmentCommand.ConfirmPackageSent;
 import io.eventdriven.ecommerce.shipments.external.ShipmentExternalEvent.StockReserved;
 import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
 import io.eventdriven.ecommerce.workshop.Scenario.AtThePaymentProvider;
@@ -54,6 +58,14 @@ public final class Scenarios {
             NamedCustomer.of("Gaby", "b6f6dfed-a0fc-4fb6-aaad-599ecb433e33", first, BuysPaysAndGetsThePackageSent);
     private static final NamedCustomer hugo =
             NamedCustomer.of("Hugo", "b771d6a4-b683-4363-ab75-ae7b91f6ee07", second, CancelsAndThenPays);
+    private static final NamedCustomer ivy = NamedCustomer.of(
+            "Ivy", "ff6931a0-ff53-4a19-bd5d-fa442a513694", Duration.ofMinutes(2), CancelsRightAfterCheckout);
+    private static final NamedCustomer igor = NamedCustomer.of(
+                    "Igor",
+                    "6594af4d-f9bc-458b-ae0b-c8de908216fd",
+                    third,
+                    BuysPaysAndGetsThePackageSentAndDeliveredAtOnce)
+            .buyingAgainEvery(Duration.ofMinutes(2));
     private static final NamedCustomer jan =
             NamedCustomer.of("Jan", "010a7697-6b41-40a7-a9e3-068fc7493659", first, PaysAgainAfterTheCaptureFailed);
     private static final NamedCustomer jo = NamedCustomer.of(
@@ -73,91 +85,108 @@ public final class Scenarios {
     private static final NamedCustomer lea =
             NamedCustomer.of("Lea", "f098c4f2-63e1-4f74-b214-bc8075a635b9", first, BuysPaysAndGetsThePackageSent);
 
-    private static final List<Scenario> all = List.of(
-            new Scenario("tools", List.of(), List.of()),
-            new Scenario(
-                    "correlation",
-                    List.of(ben),
-                    List.of(paymentAnswersLoseTheirTraceContext("ben-payment-answers", ben))),
-            new Scenario(
-                    "idempotency", List.of(chloe), List.of(paymentAuthorizedDeliveredTwice("chloe-authorized", chloe))),
-            new Scenario(
-                    "delivery-guarantees",
-                    List.of(dan, eva, finn),
-                    List.of(
-                            new ScenarioFault(
-                                    "dan-payments-external-fails-once",
-                                    "The transaction of payments-external fails once for Dan's authorization",
-                                    AlwaysOn,
-                                    new InTheStore(new FailOnceAfterHandling(EventMatch.of(
-                                            "payments-external", PaymentEvent.PaymentAuthorized.class, idOf(dan))))),
-                            new ScenarioFault(
-                                    "broker-unreachable",
-                                    "The message broker is unreachable for 3 minutes",
-                                    OffAtStart,
-                                    new OnTheBus(
-                                            new FailEveryPublish(MessageMatch.everyMessage(), Duration.ofMinutes(3)))),
-                            new ScenarioFault(
-                                    "eva-stock-check-fails",
-                                    "The warehouse's stock check fails for Eva",
-                                    OnAtStart,
-                                    new AtTheWarehouse(idOf(eva), SandboxWarehouse.Fault.StockCheckFails)),
-                            orderStatusWriteFails("finn-order-status-write-fails", OffAtStart, finn))),
-            new Scenario(
-                            "concurrency-and-consistency",
-                            List.of(gaby, hugo),
-                            List.of(new ScenarioFault(
-                                    "gaby-stock-reserved-delayed",
-                                    "Gaby's StockReserved comes 20 seconds late",
-                                    AlwaysOn,
-                                    new OnTheBus(new Delay(
-                                            MessageMatch.of(StockReserved.class, idOf(gaby)),
-                                            Duration.ofSeconds(20))))))
-                    .offeringTheSlowView(),
-            new Scenario(
-                    "compensation-and-deadlines",
-                    List.of(jan, jo, kim),
-                    List.of(
-                            firstCaptureRefused("jan-first-capture-refused", jan),
-                            firstCaptureRefused("jo-first-capture-refused", jo))),
-            new Scenario("tests", List.of(), List.of()),
-            new Scenario(
-                    "incident-01",
-                    List.of(mia),
-                    List.of(paymentAnswersLoseTheirTraceContext("mia-payment-answers", mia))),
-            new Scenario(
-                    "incident-02", List.of(noah), List.of(paymentAuthorizedDeliveredTwice("noah-authorized", noah))),
-            new Scenario(
-                    "incident-03",
-                    List.of(olga),
-                    List.of(orderStatusWriteFails("olga-order-status-write-fails", AlwaysOn, olga))),
-            new Scenario(
-                    "incident-04",
-                    List.of(pia),
-                    List.of(new ScenarioFault(
-                            "pia-order-status-write-slow",
-                            "Writing Pia's order statuses takes 10 seconds",
-                            AlwaysOn,
-                            new InTheStore(slowOrderStatuses(idOf(pia)))))),
-            new Scenario(
-                    "incident-05", List.of(quinn), List.of(firstCaptureRefused("quinn-first-capture-refused", quinn))),
-            new Scenario(
-                    "incident-06",
-                    List.of(lea),
-                    List.of(new ScenarioFault(
-                            "lea-capture-fails-once",
-                            "The transaction of every subscription that handles Lea's capture fails once",
-                            AlwaysOn,
-                            new InTheStore(new FailOnceAfterHandling(
-                                    EventMatch.inEverySubscription(OrderPaymentCaptured.class, idOf(lea))))))));
+    private static List<Scenario> scenarios(FaultTimings timings) {
+        return List.of(
+                new Scenario("tools", List.of(), List.of()),
+                new Scenario(
+                        "observability",
+                        List.of(ben),
+                        List.of(paymentAnswersLoseTheirTraceContext("ben-payment-answers", ben))),
+                new Scenario(
+                        "idempotency",
+                        List.of(chloe),
+                        List.of(paymentAuthorizedDeliveredTwice("chloe-authorized", chloe))),
+                new Scenario(
+                        "delivery-guarantees",
+                        List.of(dan, eva, finn),
+                        List.of(
+                                new ScenarioFault(
+                                        "dan-payments-external-fails-once",
+                                        "The transaction of payments-external fails once for Dan's authorization",
+                                        AlwaysOn,
+                                        new InTheStore(new FailOnceAfterHandling(EventMatch.of(
+                                                "payments-external",
+                                                PaymentEvent.PaymentAuthorized.class,
+                                                idOf(dan))))),
+                                new ScenarioFault(
+                                        "broker-unreachable",
+                                        "The message broker is unreachable for 3 minutes",
+                                        OffAtStart,
+                                        new OnTheBus(new FailEveryPublish(
+                                                MessageMatch.everyMessage(), Duration.ofMinutes(3)))),
+                                new ScenarioFault(
+                                        "eva-stock-check-fails",
+                                        "The warehouse's stock check fails for Eva",
+                                        OnAtStart,
+                                        new AtTheWarehouse(idOf(eva), SandboxWarehouse.Fault.StockCheckFails)),
+                                orderStatusWriteFails("finn-order-status-write-fails", OffAtStart, finn))),
+                new Scenario("concurrency-and-consistency", List.of(), List.of()).offeringTheSlowView(),
+                new Scenario(
+                                "ordering",
+                                List.of(gaby, hugo, ivy, igor),
+                                List.of(
+                                        stockReservedDelayed("gaby-stock-reserved-delayed", gaby, timings),
+                                        stockReservedDelayed("ivy-stock-reserved-delayed", ivy, timings),
+                                        new ScenarioFault(
+                                                "igor-confirm-package-sent-slow",
+                                                "Handling Igor's ConfirmPackageSent is slow",
+                                                AlwaysOn,
+                                                new OnTheBus(new SlowHandling(
+                                                        MessageMatch.of(ConfirmPackageSent.class, idOf(igor)),
+                                                        timings.slowSend())))))
+                        .offeringTwoConsumersPerQueue()
+                        .rollingBackAnAppendEveryMinute(),
+                new Scenario(
+                        "compensation-and-deadlines",
+                        List.of(jan, jo, kim),
+                        List.of(
+                                firstCaptureRefused("jan-first-capture-refused", jan),
+                                firstCaptureRefused("jo-first-capture-refused", jo))),
+                new Scenario("tests", List.of(), List.of()),
+                new Scenario(
+                        "incident-01",
+                        List.of(mia),
+                        List.of(paymentAnswersLoseTheirTraceContext("mia-payment-answers", mia))),
+                new Scenario(
+                        "incident-02",
+                        List.of(noah),
+                        List.of(paymentAuthorizedDeliveredTwice("noah-authorized", noah))),
+                new Scenario(
+                        "incident-03",
+                        List.of(olga),
+                        List.of(orderStatusWriteFails("olga-order-status-write-fails", AlwaysOn, olga))),
+                new Scenario(
+                        "incident-04",
+                        List.of(pia),
+                        List.of(new ScenarioFault(
+                                "pia-order-status-write-slow",
+                                "Writing Pia's order statuses is slow",
+                                AlwaysOn,
+                                new InTheStore(slowOrderStatuses(idOf(pia), timings.slowWrite()))))),
+                new Scenario(
+                        "incident-05",
+                        List.of(quinn),
+                        List.of(firstCaptureRefused("quinn-first-capture-refused", quinn))),
+                new Scenario(
+                        "incident-06",
+                        List.of(lea),
+                        List.of(new ScenarioFault(
+                                "lea-capture-fails-once",
+                                "The transaction of every subscription that handles Lea's capture fails once",
+                                AlwaysOn,
+                                new InTheStore(new FailOnceAfterHandling(
+                                        EventMatch.inEverySubscription(OrderPaymentCaptured.class, idOf(lea))))))));
+    }
 
     private Scenarios() {}
 
-    public static List<Scenario> all() {
-        return all;
+    public static Scenario named(String name) {
+        return named(name, FaultTimings.noFaults());
     }
 
-    public static Scenario named(String name) {
+    public static Scenario named(String name, FaultTimings timings) {
+        var all = scenarios(timings);
+
         return all.stream()
                 .filter(scenario -> scenario.name().equals(name))
                 .findFirst()
@@ -167,8 +196,17 @@ public final class Scenarios {
                         all.stream().map(Scenario::name).toArray(String[]::new)));
     }
 
-    public static SlowWrite slowOrderStatuses(String customerId) {
-        return new SlowWrite(EventMatch.of("order-statuses", Object.class, customerId), Duration.ofSeconds(10));
+    public static SlowWrite slowOrderStatuses(String customerId, Duration by) {
+        return new SlowWrite(EventMatch.of("order-statuses", Object.class, customerId), by);
+    }
+
+    private static ScenarioFault stockReservedDelayed(String id, NamedCustomer customer, FaultTimings timings) {
+        return new ScenarioFault(
+                id,
+                "%s's StockReserved comes late".formatted(customer.name()),
+                AlwaysOn,
+                new OnTheBus(
+                        new Delay(MessageMatch.of(StockReserved.class, idOf(customer)), timings.stockReservedDelay())));
     }
 
     private static ScenarioFault paymentAnswersLoseTheirTraceContext(String id, NamedCustomer customer) {

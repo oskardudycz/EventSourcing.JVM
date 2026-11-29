@@ -11,19 +11,34 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 public record Scenario(
-        String name, List<NamedCustomer> customers, List<ScenarioFault> faults, boolean offersTheSlowView) {
+        String name,
+        List<NamedCustomer> customers,
+        List<ScenarioFault> faults,
+        boolean offersTheSlowView,
+        boolean offersTwoConsumersPerQueue,
+        boolean rollsBackAppends) {
     public Scenario(String name, List<NamedCustomer> customers, List<ScenarioFault> faults) {
-        this(name, customers, faults, false);
+        this(name, customers, faults, false, false, false);
     }
 
     public Scenario offeringTheSlowView() {
-        return new Scenario(name, customers, faults, true);
+        return new Scenario(name, customers, faults, true, offersTwoConsumersPerQueue, rollsBackAppends);
+    }
+
+    public Scenario offeringTwoConsumersPerQueue() {
+        return new Scenario(name, customers, faults, offersTheSlowView, true, rollsBackAppends);
+    }
+
+    public Scenario rollingBackAnAppendEveryMinute() {
+        return new Scenario(name, customers, faults, offersTheSlowView, offersTwoConsumersPerQueue, true);
     }
 
     public enum Plays {
         BuysPaysAndGetsThePackageSent,
         BuysAndPays,
         CancelsAndThenPays,
+        CancelsRightAfterCheckout,
+        BuysPaysAndGetsThePackageSentAndDeliveredAtOnce,
         PaysAgainAfterTheCaptureFailed
     }
 

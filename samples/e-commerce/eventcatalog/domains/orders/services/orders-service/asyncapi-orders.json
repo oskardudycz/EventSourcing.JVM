@@ -1699,6 +1699,22 @@
           "$ref": "#/channels/shipments-requests/messages/io.eventdriven.ecommerce.shipments.ShipmentCommand.ReserveStock"
         }
       ]
+    },
+    "shipments-requests_send_onOrderStockReleaseRequested": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/shipments-requests"
+      },
+      "title": "shipments-requests_send",
+      "description": "Puts back on sale the products reserved after the order was canceled.",
+      "bindings": {
+        "x-in-memory": {}
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/shipments-requests/messages/io.eventdriven.ecommerce.shipments.ShipmentCommand.ReleaseStock"
+        }
+      ]
     }
   }
 }

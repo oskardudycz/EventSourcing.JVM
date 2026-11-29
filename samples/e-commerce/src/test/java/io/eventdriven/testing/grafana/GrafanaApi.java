@@ -251,6 +251,64 @@ public final class GrafanaApi {
                         .noneMatch(GrafanaApi::isFiring));
     }
 
+    /** The shipped rule, evaluated on demand, is above its threshold, as soon as its metrics reach Prometheus. */
+    public Expectation expectAlertRuleFiringWhenEvaluated(String title) {
+        return expectAlertRuleFiringWhenEvaluated(title, Map.of(), INGESTION);
+    }
+
+    /** The shipped rule, evaluated on demand, is above its threshold for an alert with these labels. */
+    public Expectation expectAlertRuleFiringWhenEvaluated(String title, Map<String, String> labels, Duration within) {
+        return outcome -> await().atMost(within)
+                .pollInterval(Duration.ofMillis(50))
+                .untilAsserted(() -> assertThat(evaluate(title, labels))
+                        .as("The rule %s evaluated for %s", title, labels)
+                        .isTrue());
+    }
+
+    /** The shipped rule, evaluated on demand, is not above its threshold for any alert with these labels. */
+    public Expectation expectAlertRuleNotFiringWhenEvaluated(
+            String title, Map<String, String> labels, Duration within) {
+        return outcome -> await().atMost(within)
+                .pollInterval(Duration.ofMillis(50))
+                .untilAsserted(() -> assertThat(evaluate(title, labels))
+                        .as("The rule %s evaluated for %s", title, labels)
+                        .isFalse());
+    }
+
+    private boolean evaluate(String title, Map<String, String> labels) {
+        var rule = get("/api/v1/provisioning/alert-rules");
+        JsonNode shipped = null;
+        for (var candidate : rule) if (candidate.path("title").asString().equals(title)) shipped = candidate;
+        assertThat(shipped).as("The provisioned rule %s", title).isNotNull();
+
+        var body = json.createObjectNode();
+        body.set("data", shipped.path("data"));
+        body.put("condition", shipped.path("condition").asString());
+        var answer = http.post()
+                .uri(URI.create(grafana.url() + "/api/v1/eval"))
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(json.writeValueAsString(body))
+                .retrieve()
+                .onStatus(status -> true, (request, response) -> {})
+                .body(String.class);
+        var frames = json.readTree(answer)
+                .path("results")
+                .path(shipped.path("condition").asString())
+                .path("frames");
+
+        for (var frame : frames) {
+            var last = frame.path("data").path("values").size() - 1;
+            if (last < 0) continue;
+
+            var frameLabels = frame.path("schema").path("fields").path(last).path("labels");
+            var matches = labels.entrySet().stream()
+                    .allMatch(
+                            label -> frameLabels.path(label.getKey()).asString().equals(label.getValue()));
+            if (matches && frame.path("data").path("values").path(last).path(0).asDouble() == 1.0) return true;
+        }
+        return false;
+    }
+
     private List<String> alertStatesOf(String title, Map<String, String> labels) {
         var states = new ArrayList<String>();
         get("/api/prometheus/grafana/api/v1/rules")

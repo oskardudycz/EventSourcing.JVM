@@ -197,6 +197,11 @@ final class Visit {
             return moveTo(Step.Done);
         }
 
+        if (goal == Goal.CanceledRightAfterCheckout) {
+            expect(shop.post(orderPath() + "/cancel", Map.of()), 202);
+            return moveTo(Step.Done);
+        }
+
         paymentTail = Urns.tailOf(order.path("paymentId").asString());
         return moveTo(Step.OpenCheckout);
     }
@@ -230,7 +235,8 @@ final class Visit {
 
         return moveTo(
                 switch (goal) {
-                    case PackageSent, PackageRejected, PaidAgainAfterTheCaptureFailed -> Step.DecidePackage;
+                    case PackageSent, PackageRejected, PaidAgainAfterTheCaptureFailed, PackageSentAndDeliveredAtOnce ->
+                        Step.DecidePackage;
                     default -> Step.Done;
                 });
     }
@@ -240,6 +246,11 @@ final class Visit {
         var answer = shop.post("/sandbox/warehouse/shipments/%s/%s".formatted(orderTail, decision), Map.of());
         if (isNotReadyYet(answer)) return false;
         expect(answer, 303);
+
+        if (goal == Goal.PackageSentAndDeliveredAtOnce) {
+            var delivered = shop.post("/sandbox/warehouse/shipments/%s/deliver".formatted(orderTail), Map.of());
+            expect(delivered, 303);
+        }
 
         return moveTo(goal == Goal.PaidAgainAfterTheCaptureFailed ? Step.WaitForPaymentRetry : Step.Done);
     }

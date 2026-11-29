@@ -1,9 +1,12 @@
 package io.eventdriven.ecommerce.workshop;
 
 import io.eventdriven.core.eventstore.faults.SubscriptionFaults;
+import io.eventdriven.core.messaging.ConsumersPerQueue;
+import io.eventdriven.core.messaging.MessageBus;
 import io.eventdriven.ecommerce.shop.ShopPages;
 import io.eventdriven.ecommerce.shop.ShopPages.LoggedInCustomer;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -22,10 +25,18 @@ import org.springframework.web.servlet.view.RedirectView;
 public class DeveloperToolsPage {
     private final WorkshopScenario workshopScenario;
     private final SubscriptionFaults subscriptionFaults;
+    private final MessageBus messageBus;
+    private final FaultTimings timings;
 
-    public DeveloperToolsPage(WorkshopScenario workshopScenario, SubscriptionFaults subscriptionFaults) {
+    public DeveloperToolsPage(
+            WorkshopScenario workshopScenario,
+            SubscriptionFaults subscriptionFaults,
+            MessageBus messageBus,
+            FaultTimings timings) {
         this.workshopScenario = workshopScenario;
         this.subscriptionFaults = subscriptionFaults;
+        this.messageBus = messageBus;
+        this.timings = timings;
     }
 
     @GetMapping
@@ -37,12 +48,18 @@ public class DeveloperToolsPage {
                 "scenario", workshopScenario.scenario().map(Scenario::name).orElse(null));
         model.addAttribute("switches", workshopScenario.switches());
         model.addAttribute("offersTheSlowView", workshopScenario.offersTheSlowView());
+        model.addAttribute("offersTwoConsumersPerQueue", twoConsumersPerQueue().isPresent());
+        model.addAttribute(
+                "twoConsumersPerQueueOn",
+                twoConsumersPerQueue()
+                        .map(consumers -> consumers.consumersPerQueue() == 2)
+                        .orElse(false));
         model.addAttribute("loggedIn", customer != null);
         model.addAttribute(
                 "slowViewOn",
                 customer != null
                         && subscriptionFaults.isOn(Scenarios.slowOrderStatuses(
-                                customer.customerId().toString())));
+                                customer.customerId().toString(), timings.slowWrite())));
         return "workshop/developer-tools";
     }
 
@@ -68,11 +85,28 @@ public class DeveloperToolsPage {
         var customer = LoggedInCustomer.from(cookie);
         if (customer == null) return redirectTo("/shop/login");
 
-        var slowView = Scenarios.slowOrderStatuses(customer.customerId().toString());
+        var slowView = Scenarios.slowOrderStatuses(customer.customerId().toString(), timings.slowWrite());
         if (on) subscriptionFaults.switchOn(slowView);
         else subscriptionFaults.switchOff(slowView);
 
         return redirectTo("/developer-tools");
+    }
+
+    @PostMapping("/two-consumers-per-queue")
+    public RedirectView switchTwoConsumersPerQueue(@RequestParam boolean on) {
+        var bus = twoConsumersPerQueue()
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "The running scenario and bus offer no second consumer per queue"));
+        bus.consumersPerQueue(on ? 2 : 1);
+
+        return redirectTo("/developer-tools");
+    }
+
+    private Optional<ConsumersPerQueue> twoConsumersPerQueue() {
+        return Optional.of(messageBus)
+                .filter(ConsumersPerQueue.class::isInstance)
+                .map(ConsumersPerQueue.class::cast)
+                .filter(bus -> workshopScenario.offersTwoConsumersPerQueue() && bus.supportsMoreThanOne());
     }
 
     private static RedirectView redirectTo(String path) {

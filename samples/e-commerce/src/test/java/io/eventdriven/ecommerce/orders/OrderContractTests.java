@@ -45,6 +45,7 @@ public class OrderContractTests {
                     new OrderShipmentFailed(orderId, Order.CancellationReason.ProductWasOutOfStock, at),
                     new OrderPaymentRetried(orderId, paymentId, 129.99, at),
                     new OrderPaymentReleaseRequested(orderId, paymentId, at),
+                    new OrderStockReleaseRequested(orderId, shipmentId, at),
                     new OrderClosedUnpaid(orderId, at),
                     new OrderCompleted(orderId, at),
                     new OrderCanceled(

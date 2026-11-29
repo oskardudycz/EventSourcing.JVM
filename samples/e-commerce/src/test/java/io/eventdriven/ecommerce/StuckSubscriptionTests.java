@@ -37,7 +37,7 @@ public class StuckSubscriptionTests extends ApiE2ESpecification {
     private static final TestDatabases.Grafana grafana = TestDatabases.grafana();
     private static final GrafanaApi grafanaApi = new GrafanaApi(grafana);
     private static final Duration export = Duration.ofSeconds(1);
-    private static final Duration lagLimit = Duration.ofSeconds(5);
+    private static final Duration lagLimit = TestDatabases.VIEWS_FALLING_BEHIND_LAG_LIMIT;
     private static final Duration lagHeldFor = TestDatabases.VIEWS_FALLING_BEHIND_HELD_FOR;
     private static final Duration evaluationInterval = Duration.ofSeconds(10);
     private static final Duration margin = Duration.ofSeconds(10);
@@ -75,7 +75,7 @@ public class StuckSubscriptionTests extends ApiE2ESpecification {
                         grafanaApi.expectEachQueryShowing("purchases", "Subscription lag"));
 
         given().when(theOrderStatusesFailToWriteThePlacedOrder(false))
-                .then(grafanaApi.expectAlertResolved(
+                .then(grafanaApi.expectAlertRuleNotFiringWhenEvaluated(
                         "Views falling behind",
                         orderStatuses,
                         export.multipliedBy(2)

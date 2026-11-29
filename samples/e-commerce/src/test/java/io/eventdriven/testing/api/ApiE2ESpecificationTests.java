@@ -98,6 +98,20 @@ public class ApiE2ESpecificationTests extends ApiE2ESpecification {
     }
 
     @Test
+    public void buildsANamedScenarioFromSingleSteps() {
+        var confirmedCart = scenario(addProductItem(cartId), confirm(cartId, 1));
+
+        given(confirmedCart).when(getCart(cartId)).then(expectResponse(OK, body(Map.of("status", "Confirmed"))));
+    }
+
+    @Test
+    public void buildsANamedScenarioFromSingleStepsAndOtherScenarios() {
+        var confirmedCart = scenario(addProductItem(cartId), cartWithTwoProducts, confirm(cartId, 3));
+
+        given(confirmedCart).when(getCart(cartId)).then(expectResponse(OK, body(Map.of("status", "Confirmed"))));
+    }
+
+    @Test
     public void runsTheWhenRequestWithoutGivenSteps() {
         given().when(addProductItem(cartId)).then(expectResponse(NO_CONTENT));
     }

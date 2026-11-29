@@ -70,6 +70,11 @@ public final class OrderDecider {
     }
 
     public static OrderEvent[] recordStockReservation(RecordOrderStockReservation command, Order state) {
+        if (state.status() == Status.Canceled && state.shipment() == ShipmentProgress.Pending)
+            return new OrderEvent[] {
+                new OrderStockReleaseRequested(state.id(), command.shipmentId(), command.reservedAt())
+            };
+
         if (state.status() != Status.Opened || state.shipment() != ShipmentProgress.Pending) return noEvents;
 
         return withProgress(

@@ -13,6 +13,7 @@ import io.eventdriven.core.eventstore.faults.SubscriptionFaults;
 import io.eventdriven.core.eventstore.faults.SubscriptionFaults.EventMatch;
 import io.eventdriven.core.eventstore.faults.SubscriptionFaults.SlowWrite;
 import io.eventdriven.core.identifiers.Urns;
+import io.eventdriven.core.messaging.faults.MessageFaults;
 import io.eventdriven.ecommerce.OutsideWorld;
 import io.eventdriven.ecommerce.orders.Order;
 import io.eventdriven.ecommerce.orders.OrderEvent.OrderPlaced;
@@ -23,6 +24,7 @@ import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
 import io.eventdriven.ecommerce.shop.ShopRequests;
 import io.eventdriven.ecommerce.shoppingcarts.ShoppingCart;
+import io.eventdriven.ecommerce.workshop.FaultTimings;
 import io.eventdriven.ecommerce.workshop.Scenario;
 import io.eventdriven.ecommerce.workshop.Scenarios;
 import io.eventdriven.ecommerce.workshop.shopper.Shopper.Goal;
@@ -285,10 +287,10 @@ public class ShopperTests {
     @ActiveProfiles("in-memory")
     @SpringBootTest(
             webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-            properties = {"eventstore.type=postgresql", "workshop.scenario=correlation"})
+            properties = {"eventstore.type=postgresql", "workshop.scenario=observability"})
     @Import(OutsideWorld.class)
     public static class OnTheDurableStore extends ShopperSpecification {
-        private static final Scenario scenario = Scenarios.named("correlation");
+        private static final Scenario scenario = Scenarios.named("observability");
         private static final Scenario.NamedCustomer ben =
                 scenario.customer("Ben").orElseThrow();
 
@@ -321,6 +323,76 @@ public class ShopperTests {
                                     .timers())
                             .as("Answers 503 the shopper got")
                             .isNotEmpty());
+        }
+    }
+
+    @DirtiesContext
+    @ActiveProfiles("in-memory")
+    @SpringBootTest(
+            webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+            properties = "workshop.scenario=ordering")
+    @Import(OutsideWorld.class)
+    public static class InOrdering extends ShopperSpecification {
+        @Autowired
+        private FaultTimings timings;
+
+        @Autowired
+        private MessageFaults messageFaults;
+
+        @Autowired
+        private SandboxWarehouse warehouse;
+
+        private Scenario scenarioWithItsTimings() {
+            return Scenarios.named("ordering", timings);
+        }
+
+        private TestStep theBusFaultsAreOff() {
+            return (TestAction) () -> scenarioWithItsTimings().faults().stream()
+                    .map(fault -> ((Scenario.OnTheBus) fault.edge()).fault())
+                    .forEach(messageFaults::switchOff);
+        }
+
+        @Test
+        public void ivyCancelsHerOrderRightAfterCheckingOutAndDoesNotPay() {
+            var shopper = shopper(Optional.of(scenarioWithItsTimings()));
+
+            given(theBusFaultsAreOff())
+                    .when(shops(shopper, Duration.ofMinutes(3)))
+                    .then(outcome -> {
+                        var ivysPurchase = purchaseOf(shopper, "Ivy");
+
+                        assertThat(ivysPurchase.goal()).isEqualTo(Goal.CanceledRightAfterCheckout);
+                        assertThat(progressOf(ivysPurchase)).isEqualTo("Canceled");
+                        assertThat(orderOf(ivysPurchase).path("paymentStatus").asString())
+                                .isNotEqualTo("Authorized");
+                    });
+        }
+
+        @Test
+        public void igorsPackageIsSentAndDeliveredAtOnceAndHeBuysAgainEveryTwoMinutes() {
+            var shopper = shopper(Optional.of(scenarioWithItsTimings()));
+            var igor = scenarioWithItsTimings().customer("Igor").orElseThrow();
+
+            given(theBusFaultsAreOff())
+                    .when(shops(shopper, igor.moment().plusMinutes(3)))
+                    .then(outcome -> {
+                        var igorsPurchases = shopper.purchases().stream()
+                                .filter(purchase -> purchase.customer().equals("Igor"))
+                                .toList();
+
+                        assertThat(igorsPurchases).hasSize(2);
+                        assertThat(igorsPurchases)
+                                .allSatisfy(purchase ->
+                                        assertThat(purchase.goal()).isEqualTo(Goal.PackageSentAndDeliveredAtOnce));
+                        assertThat(warehouse.packages())
+                                .filteredOn(pack -> pack.shipmentId()
+                                        .value()
+                                        .contains(igorsPurchases.getFirst().orderTail()))
+                                .singleElement()
+                                .satisfies(
+                                        pack -> assertThat(pack.status()).isEqualTo(SandboxWarehouse.Status.Delivered));
+                        assertThat(progressOf(igorsPurchases.getFirst())).isEqualTo("Completed");
+                    });
         }
     }
 }

@@ -45,6 +45,9 @@ public sealed interface OrderEvent {
     record OrderPaymentReleaseRequested(Order.Id orderId, Payment.Id paymentId, OffsetDateTime requestedAt)
             implements OrderEvent {}
 
+    record OrderStockReleaseRequested(Order.Id orderId, Shipment.Id shipmentId, OffsetDateTime requestedAt)
+            implements OrderEvent {}
+
     record OrderClosedUnpaid(Order.Id orderId, OffsetDateTime closedAt) implements OrderEvent {}
 
     record OrderCompleted(Order.Id orderId, OffsetDateTime completedAt) implements OrderEvent {}

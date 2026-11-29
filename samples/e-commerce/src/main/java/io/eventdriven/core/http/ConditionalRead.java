@@ -22,13 +22,6 @@ public final class ConditionalRead {
     public static <Document extends Versioned> ResponseEntity<Document> newerThan(
             @Nullable String ifNoneMatch,
             Supplier<Optional<Document>> find,
-            Supplier<? extends RuntimeException> whenMissing) {
-        return newerThan(ifNoneMatch, find, whenMissing, LongPolling.DEADLINE);
-    }
-
-    public static <Document extends Versioned> ResponseEntity<Document> newerThan(
-            @Nullable String ifNoneMatch,
-            Supplier<Optional<Document>> find,
             Supplier<? extends RuntimeException> whenMissing,
             Duration deadline) {
         var seen = versionIn(ifNoneMatch);

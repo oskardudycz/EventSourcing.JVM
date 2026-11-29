@@ -1,0 +1,91 @@
+# Exercise 7: Compensation and deadlines, the solution
+
+Words from the kit's list used here: [idempotent handling](../README.md#idempotent-handling).
+
+## 1. Out of stock, and a rejected package
+
+**What you find**
+
+- **Out of stock:** the order records `OrderShipmentFailed`, and the page offers only **Cancel order**. The order waits for the payment's answer before it cancels.
+  - Paid through `CreateCheckoutSession`: the order is canceled at once, and the shop sends `CancelPayment`, so the held money is released.
+  - Not paid: the order is canceled when the payment times out, and there is no payment to cancel.
+- **Rejected:** the order is canceled, and the shop sends `CancelPayment` and `ReleaseStock`. `OrderCanceled` says where the payment and the shipment stood, in `paymentStatus` and `shipmentStatus`.
+
+**Who decided**
+
+The order. It records each failure as its own event, and cancels once the other side has answered. Its `OrderCanceled` says what was held, so it says what has to be released. The saga, which sends the commands to the other modules, only turns `OrderCanceled` into those commands: it keeps no state of its own and decides nothing.
+
+Nothing needs to change.
+
+In the code: the order records the failure in [OrderDecider.java `recordShipmentFailure`](../../src/main/java/io/eventdriven/ecommerce/orders/OrderDecider.java#L120) and cancels in [OrderDecider.java `progress`](../../src/main/java/io/eventdriven/ecommerce/orders/OrderDecider.java#L164). The saga turns the cancel into commands in [OrderSaga.java `onOrderCanceled`](../../src/main/java/io/eventdriven/ecommerce/orders/OrderSaga.java#L221). The sample's README explains it in [The order decides, the saga only translates](../../README.md#the-order-decides-the-saga-only-translates) and [When a step fails](../../README.md#when-a-step-fails).
+
+Read more: [Saga and Process Manager - distributed processes in practice](https://event-driven.io/en/saga_process_manager_distributed_transactions/), on what to do when an event lacks the data for the next command: the module that owns the data answers with its own event that carries it.
+
+## 2. The provider refuses the charge
+
+**What you find**
+
+- After the package is sent, the provider refuses to take the money. The payment records `PaymentCaptureFailed`, with the reason, and then `PaymentFailed`. The order records `OrderPaymentFailed`, with a deadline to pay again in `dueAt`. The order page offers **Retry payment**, and the alert **Capture failed** fires at once.
+- Jan pays again. The new payment is authorized and captured, and his order completes.
+- Jo doesn't. When `dueAt` passes, the unpaid orders worker closes the order with `OrderClosedUnpaid`, and the alert **Money lost** fires.
+
+**Why the shop doesn't cancel**
+
+The goods are gone, so there is nothing to release, and canceling would say that nothing happened when a package was delivered. So the order stays open, with a deadline, and the customer gets a way to put it right: **Retry payment**.
+
+Does anything need to change? Not in the code. Getting the money from Jo is outside the shop, and **Money lost** tells a person to follow it up.
+
+In the code: the order records the failure once per payment in [OrderDecider.java `recordPaymentFailure`](../../src/main/java/io/eventdriven/ecommerce/orders/OrderDecider.java#L109), and the worker that closes unpaid orders is [UnpaidOrdersWorker.java](../../src/main/java/io/eventdriven/ecommerce/orders/unpaid/UnpaidOrdersWorker.java#L18).
+
+Read more: [No, it can never happen!](https://event-driven.io/en/no_it_can_never_happen/), on treating errors as requirements, and giving users a way out.
+
+## 3. A warehouse that never answers
+
+**What you find**
+
+- Nobody decides on Kim's package. When `captureBefore` passes, the authorization expiry worker sends `ExpirePaymentAuthorization`. The payment records `PaymentAuthorizationExpired`, the order is canceled, and the products are released. **Money lost** fires too: the hold on the money ran out before the shop could charge it.
+- The span `handle ExpirePaymentAuthorization` continues the payment's trace, not a new one. A command from outside the shop takes over the ids of the stream it changes, as exercise 2 showed.
+- `OrderCanceled` says why, and where the payment and the shipment stood, in `paymentStatus` and `shipmentStatus`.
+
+**Why**
+
+A deadline and a worker make sure that nothing waits forever. As the saga article says: "It is always worth having a background worker that will send an event when the maximum processing time was reached" ([Saga and Process Manager](https://event-driven.io/en/saga_process_manager_distributed_transactions/)).
+
+Nothing needs to change in the code. **Money lost** fired, because a sale was lost to a warehouse that never answered, and a person has to look at that.
+
+In the code: the worker is [AuthorizationExpiryWorker.java](../../src/main/java/io/eventdriven/ecommerce/payments/authorization/AuthorizationExpiryWorker.java#L18), and the payment records the expiry in [PaymentDecider.java `expireAuthorization`](../../src/main/java/io/eventdriven/ecommerce/payments/PaymentDecider.java#L86).
+
+## 4. A wake-up that comes twice
+
+**What you find**
+
+- Publishing `ExpirePaymentAuthorization` again for Kim's payment stores nothing: the payment is no longer authorized.
+- Publishing it for an authorized payment whose `captureBefore` hasn't passed stores nothing either.
+
+**Why**
+
+The payment checks both things before it expires an authorization: that it is still authorized, and that `captureBefore` has passed. So a wake-up that comes twice, or too early, changes nothing, and the workers' commands are idempotent too.
+
+Nothing needs to change.
+
+In the code: [PaymentDecider.java:86-90](../../src/main/java/io/eventdriven/ecommerce/payments/PaymentDecider.java#L86-L90).
+
+## The ticket
+
+The two packages that left without payment are Jan's and Jo's: the provider refused to take their money after the packages were sent. The shop asked both to pay again. Jan did. Jo didn't, so the order was closed unpaid when the deadline passed, and **Money lost** fired for it. Getting that money is for a person, outside the shop.
+
+The released hold is Kim's. The warehouse never decided on the package, the provider's hold on the money ran out, and the shop canceled the order and released the products. **Money lost** fired for it too, because a sale was lost to a warehouse that never answered, and a person has to look at why.
+
+## Asking the agent
+
+**Why each canceled order was canceled.** The `postgres` server shows `OrderShipmentFailed`, and `OrderCanceled` with its `paymentStatus` and `shipmentStatus`. The `grafana` server shows the `CancelPayment` and `ReleaseStock` spans.
+
+Check its answer against this fact: the order decided to cancel and what to release. The saga only turned `OrderCanceled` into commands.
+
+**Why Jan's and Jo's orders aren't completed.** The `postgres` server shows the reason in `PaymentCaptureFailed` and the deadline in `OrderPaymentFailed`'s `dueAt`. The `grafana` server shows the **Capture failed** alert.
+
+Check its answer against this fact: nobody was charged, so nobody was refunded. The provider refused the charge.
+
+**Why Kim's order was canceled.** The `postgres` server shows `captureBefore` in the payment stream and the reason in `OrderCanceled`. The `grafana` server shows the `handle ExpirePaymentAuthorization` span.
+
+Check its answer against this fact: the payment didn't fail. The hold expired because nobody decided on the package.

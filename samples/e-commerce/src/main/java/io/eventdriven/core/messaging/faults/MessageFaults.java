@@ -19,7 +19,7 @@ public class MessageFaults {
             return new MessageMatch(Object.class, null);
         }
 
-        boolean matches(Object message, Optional<String> customerId) {
+        public boolean matches(Object message, Optional<String> customerId) {
             return type.isInstance(message)
                     && (this.customerId == null
                             || customerId.filter(this.customerId::equals).isPresent());
@@ -36,6 +36,8 @@ public class MessageFaults {
 
     public record Delay(MessageMatch match, Duration by) implements Fault {}
 
+    public record SlowHandling(MessageMatch match, Duration by) implements Fault {}
+
     public record FailEveryPublish(MessageMatch match, Duration lasting) implements Fault {}
 
     private final Supplier<OffsetDateTime> now;
@@ -45,10 +47,18 @@ public class MessageFaults {
         this.now = now;
     }
 
+    public OffsetDateTime now() {
+        return now.get();
+    }
+
     public void switchOn(Fault fault) {
         switchedOnUntil.put(
                 fault,
                 fault instanceof FailEveryPublish failing ? now.get().plus(failing.lasting()) : OffsetDateTime.MAX);
+    }
+
+    public void switchOffEverything() {
+        switchedOnUntil.clear();
     }
 
     public void switchOff(Fault fault) {
