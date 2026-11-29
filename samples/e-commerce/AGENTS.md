@@ -8,6 +8,7 @@ These instructions are for helping workshop attendees diagnose the running shop.
 
 - Answer from evidence. For each claim, say which tool call or file shows it: the TraceQL query and the span, the SQL query and the rows, the topic and the record's headers, the catalog page.
 - If no tool shows it, say so, and say what would show it. Don't fill the gap with what the code usually does.
+- An HTTP request starts a new trace and a new correlation id. A command from outside the shop, such as the sandbox provider's or warehouse's answer or a worker's timeout, takes over the trace and the correlation id of the last event in the stream it changes. So the events it causes join that stream's flow, and its own trace holds only the request.
 - Commands aren't stored. Their ids are on the spans (`messaging.message.id`, `messaging.message.correlation_id`, `messaging.message.causation_id`), not in the database.
 - Every server below is read-only. Don't try to change data. When a message has to be sent again, tell the person to do it in Springwolf UI (<http://localhost:8080/springwolf/asyncapi-ui.html>).
 - While you diagnose, don't read `src/main/java/io/eventdriven/ecommerce/workshop/Scenarios.java`. It names the faults of the exercises, so reading it spoils them. Diagnose from what the running shop shows.
@@ -27,7 +28,7 @@ The workshop's Docker Compose profiles start them; nothing else needs installing
 Grafana MCP (read-only). Use `search_tempo_traces` and `get_tempo_trace` for traces, `query_prometheus` for metrics, `query_loki_logs` for logs and `alerting_rules_read` for the alerts. The data sources' UIDs are `tempo`, `prometheus` and `loki`.
 
 - A purchase's spans: `{ span.eventdriven.stream.name = "Order-<order id>" }`. The stream names are `ShoppingCart-<id>`, `Order-<id>`, `Payment-<id>` and `Shipment-<id>`, where `<id>` is the part after the last `:` of the URN, for example `Order-1f0c…-1` for `urn:ecommerce:order:1f0c…-1`.
-- One flow: `{ span.messaging.message.correlation_id = "<id>" }`. One message: `{ span.messaging.message.id = "<id>" }`.
+- One flow: `{ span.messaging.message.correlation_id = "<id>" }`. One message: `{ span.messaging.message.id = "<id>" }`. These match the `handle` spans and the command spans under them. The broker's `send`, `process` and `receive` spans carry only `correlationId`, so open the trace to see the hops.
 - Other span attributes: `eventdriven.command.type`, `eventdriven.stream.version.before` and `.after` (equal when a command appended nothing), `eventdriven.processor.name`, `messaging.destination.name`, `messaging.dead_lettered`, `customerId`.
 - Metrics: `eventdriven_subscription_lag_max_milliseconds` and `eventdriven_subscription_failed` (1 while a subscription is failed on an event it keeps retrying; both by `eventdriven_subscription_name`), `eventdriven_event_appending_count_total` (by `eventdriven_event_type`), `messaging_dead_lettered_total`, `messaging_routing_failed` (1 while a Kafka routing consumer is failed on a message, by `messaging_consumer_group_name`), `ecommerce_order_revenue`.
 - Logs: `{service_name="e-commerce"}`. A store subscription that fails logs "Subscription '<name>' failed; it continues from its checkpoint in <n> ms", and after three failures on the same event in a row also "Subscription '<name>' is failed on the event at <checkpoint> after 3 attempts; it keeps retrying it".
@@ -38,13 +39,13 @@ Postgres MCP Pro in restricted mode, logged in as a read-only user. Use `execute
 
 - `messages`: one row per event, with `stream_id`, `stream_position`, `global_position`, `transaction_id`, `message_type` (the Java class, for example `io.eventdriven.ecommerce.orders.OrderEvent$OrderPlaced`), `message_id`, `message_data` and `message_metadata` (`correlationId`, `causationId`, `customerId`, `traceId`, `spanId`).
 - `processor_checkpoints`: each store subscription's `last_processed_transaction_id` and `last_processed_position`. A subscription reads events in `(transaction_id, global_position)` order, so the event it waits on is the first one after its checkpoint in that order.
-- The views: `order_status`, `customer_order`, `pending_order`, `order_awaiting_payment`, and the views of the other modules. `list_objects` lists them.
+- The views: `order_status`, `customer_order`, `pending_order`, `order_awaiting_payment`, and the views of the other modules. They are tables, so `list_objects` with `object_type` `table` lists them.
 
 ### `kafbat`: Kafka topics, messages and consumer groups
 
 Kafbat UI's MCP (read-only cluster). The cluster is `e-commerce`.
 
-- `getTopicMessagesV2` reads a topic's records with their headers, for example with `mode` `EARLIEST` and a `stringFilter` with an order or payment id: `messageId`, `__TypeId__`, `baggage` (with `correlationId`, `causationId`, `customerId`) and `traceparent`.
+- `getTopicMessagesV2` reads a topic's records with their headers, for example with `mode` `EARLIEST` and a `stringFilter` with an order or payment id: `messageId`, `__TypeId__`, `correlationId`, `causationId`, `customerId`, `traceparent`, and `baggage` with the same three ids.
 - A channel is a topic, for example `payments-responses`. A queue is a consumer group, for example `orders-payments-responses`. A message that failed three times is in `<queue>-dlt`, for example `shipments-requests-dlt`, with the reason in the `kafka_dlt-exception-message` header.
 - `getConsumerGroupsPage`, with a `search` for the queue name, shows how far each queue is behind (`consumerLag`).
 

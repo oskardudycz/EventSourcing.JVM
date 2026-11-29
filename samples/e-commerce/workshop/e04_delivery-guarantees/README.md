@@ -26,6 +26,12 @@ Start the workshop with the scenario `delivery-guarantees`:
 WORKSHOP_SCENARIO=delivery-guarantees docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=delivery-guarantees
+```
+
 | Customer | Id | Shops |
 | --- | --- | --- |
 | Dan | `91f764fc-d6d1-4d77-8778-cea8806936de` | 30 seconds after the shopper starts: buys, pays, and the shopper sends his package |
@@ -48,7 +54,7 @@ Dan pays, and everything looks normal: his order completes.
 4. Did the orders module record the authorization twice? Check the order stream.
 5. Explain why the message went out twice. Did it do any harm, and what shows it?
 
-On RabbitMQ, look for two consumer spans with one `messaging.message.id` instead of the records.
+On RabbitMQ, look in Tempo for two `handle PaymentAuthorized` spans of Dan's order with one `messaging.message.id`, instead of the records.
 
 <details>
 <summary>Hint</summary>

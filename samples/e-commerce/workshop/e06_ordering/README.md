@@ -28,6 +28,12 @@ Start the workshop with the scenario `ordering` on RabbitMQ. The last step of ta
 MESSAGING_BUS=rabbitmq WORKSHOP_SCENARIO=ordering docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=ordering -Pbus=rabbitmq
+```
+
 | Customer | Id | Shops |
 | --- | --- | --- |
 | Gaby | `b6f6dfed-a0fc-4fb6-aaad-599ecb433e33` | 30 seconds after the shopper starts: buys, pays, and the shopper sends her package |
@@ -141,7 +147,7 @@ This task is about two causally related messages on one queue.
 1. Turn the switch off again, and wait for one of Igor's purchases. How long does his shipment take to show as delivered? Watch the depth of `shipments-internal` in the RabbitMQ management UI while it waits. What waits with it?
 2. Turn the switch on, and wait for Igor's next purchase. In Tempo, in which order were `ConfirmPackageSent` and `DeliverPackage` handled? Compare `eventdriven.stream.version.before` and `.after` on the delivery's span.
 3. Read Igor's shipment stream, and his package on the sandbox warehouse page. What does each say? Is there anything in Loki or in the alerts?
-4. Restart on Kafka (`WORKSHOP_SCENARIO=ordering docker compose --profile workshop up`) and turn the switch on. In Kafbat UI (<http://localhost:8090>), how many members does each consumer group have, and which partitions does each read? What happens to Igor's next purchase? Why the difference?
+4. Restart on Kafka (`WORKSHOP_SCENARIO=ordering docker compose --profile workshop up`, or `./gradlew workshop -Pscenario=ordering`) and turn the switch on. In Kafbat UI (<http://localhost:8090>), how many members does each consumer group have, and which partitions does each read? What happens to Igor's next purchase? Why the difference?
 5. Name a way to make Igor's delivery count, and what it costs.
 
 <details>

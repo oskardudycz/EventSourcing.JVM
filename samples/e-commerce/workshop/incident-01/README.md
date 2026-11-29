@@ -6,6 +6,12 @@
 WORKSHOP_SCENARIO=incident-01 docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=incident-01
+```
+
 ## The ticket
 
 > **Support:** "We can't see the payment part of this customer's purchase in one trace. The customer is `29179c4f-3199-4c7e-ad76-721b83dba80d`."

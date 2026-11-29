@@ -156,8 +156,6 @@ public class WorkshopComposeTests {
         assertThat(services.path("ecommerce").path("image").asString()).isEqualTo(RunningWorkshop.IMAGE + ":0123abc");
         assertThat(services.path("eventcatalog").path("image").asString())
                 .isEqualTo(RunningWorkshop.EVENTCATALOG_IMAGE + ":0123abc");
-        assertThat(services.path("rabbitmq-mcp").path("image").asString())
-                .isEqualTo(RunningWorkshop.RABBITMQ_MCP_IMAGE + ":0123abc");
     }
 
     @Test
@@ -222,6 +220,20 @@ public class WorkshopComposeTests {
                             .asString())
                     .isEqualTo("true");
         }
+    }
+
+    @Test
+    public void theRabbitMQMcpServerRunsInAPublishedImageWithThePackagesReleasedByAFixedDate() throws Exception {
+        var rabbitMQMcp = JsonMapper.builder()
+                .build()
+                .readTree(dockerCompose("--profile", "workshop", "config", "--format", "json"))
+                .path("services")
+                .path("rabbitmq-mcp");
+
+        assertThat(rabbitMQMcp.has("build")).isFalse();
+        assertThat(rabbitMQMcp.path("image").asString()).isEqualTo("supercorp/supergateway:4.2.4-uvx");
+        assertThat(rabbitMQMcp.path("command").get(1).asString())
+                .isEqualTo("uvx --exclude-newer 2026-11-28 amq-mcp-server-rabbitmq==4.0.0");
     }
 
     @Test

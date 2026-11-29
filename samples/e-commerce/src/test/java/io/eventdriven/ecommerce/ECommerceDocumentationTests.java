@@ -1,6 +1,7 @@
 package io.eventdriven.ecommerce;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -506,6 +507,22 @@ public class ECommerceDocumentationTests {
                     .andExpect(status().isOk());
 
             assertThat(published).contains(new ConfirmPackageSent(shipmentId, "DHL", "123"));
+        }
+
+        @Test
+        public void aMessageTheBusCannotRouteIsRefusedSayingWhy() throws Exception {
+            mvc.perform(post("/springwolf/plugin/x-in-memory/publish")
+                            .param("topic", "shopping_carts-external")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+              {
+                "type": "io.eventdriven.ecommerce.shoppingcarts.external.ShoppingCartExternalEvent.ShoppingCartCheckedOut",
+                "payload": "{\\"shoppingCartId\\": \\"urn:ecommerce:cart:%s-1\\"}"
+              }
+              """.formatted(UUID.randomUUID())))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail", containsString("ShoppingCartCheckedOut")))
+                    .andExpect(jsonPath("$.detail", containsString("cartId")));
         }
     }
 }

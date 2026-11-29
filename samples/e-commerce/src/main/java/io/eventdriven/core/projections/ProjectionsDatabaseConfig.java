@@ -5,8 +5,10 @@ import io.eventdriven.core.subscriptions.SubscriptionCheckpoint;
 import io.eventdriven.core.subscriptions.SubscriptionCheckpointRepository;
 import io.eventdriven.core.subscriptions.SubscriptionCheckpoints;
 import javax.sql.DataSource;
+import org.hibernate.cfg.AvailableSettings;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
+import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,6 +29,14 @@ public class ProjectionsDatabaseConfig {
                         .build();
             case "postgresql" -> properties.initializeDataSourceBuilder().build();
             default -> throw Settings.unknownValue("projections.database", type, "h2", "postgresql");
+        };
+    }
+
+    @Bean
+    HibernatePropertiesCustomizer viewsDialect(@Value("${projections.database}") String type) {
+        return properties -> {
+            if (type.equals("postgresql"))
+                properties.put(AvailableSettings.DIALECT, ViewsPostgreSQLDialect.class.getName());
         };
     }
 

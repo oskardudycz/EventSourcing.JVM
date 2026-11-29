@@ -244,9 +244,8 @@ services:
 
   rabbitmq-mcp:
     profiles: [ workshop, workshop-services ]
-    image: ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce-rabbitmq-mcp:${ECOMMERCE_IMAGE_TAG:-latest}
-    build:
-      context: ./mcp/rabbitmq
+    image: supercorp/supergateway:4.2.4-uvx
+    command: [ "--stdio", "uvx --exclude-newer 2026-11-28 amq-mcp-server-rabbitmq==4.0.0", "--outputTransport", "streamableHttp", "--stateful", "--port", "8000" ]
     ports:
       - '${RABBITMQ_MCP_PORT:-8095}:8000'
     depends_on:

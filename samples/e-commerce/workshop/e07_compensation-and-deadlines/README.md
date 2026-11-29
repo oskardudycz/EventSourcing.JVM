@@ -28,6 +28,12 @@ Start the workshop with the scenario `compensation-and-deadlines`:
 WORKSHOP_SCENARIO=compensation-and-deadlines docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=compensation-and-deadlines
+```
+
 | Customer | Id | Shops |
 | --- | --- | --- |
 | Jan | `010a7697-6b41-40a7-a9e3-068fc7493659` | 30 seconds after the shopper starts: buys, pays, the shopper sends his package, and he pays again when asked |

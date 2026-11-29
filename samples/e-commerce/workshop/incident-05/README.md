@@ -6,6 +6,12 @@
 WORKSHOP_SCENARIO=incident-05 docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=incident-05
+```
+
 ## The ticket
 
 > **Finance:** "This customer's package left the warehouse, and we have no money for it. The customer is `9c16a4bd-9c50-46da-8269-03392c1112a4`."

@@ -54,7 +54,6 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
-import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.ComposeContainer;
 
 public class McpTests {
@@ -67,10 +66,8 @@ public class McpTests {
 
     static final class Services {
         static final WorkshopPorts ports = WorkshopPorts.free();
-        private static final String imageTag = "mcp-tests";
         private static final ComposeContainer compose = new ComposeContainer(new File("docker-compose.yml"))
                 .withEnv(ports.environment())
-                .withEnv("ECOMMERCE_IMAGE_TAG", imageTag)
                 .withServices(
                         "postgres",
                         "kafka",
@@ -83,19 +80,12 @@ public class McpTests {
                         "postgres-mcp-bridge",
                         "kafbat-mcp-bridge",
                         "rabbitmq-mcp")
-                .withBuild(true)
                 .withRemoveVolumes(true)
                 .withStartupTimeout(Duration.ofMinutes(5));
 
         static {
             compose.start();
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                compose.stop();
-                DockerClientFactory.instance()
-                        .client()
-                        .removeImageCmd(RunningWorkshop.RABBITMQ_MCP_IMAGE + ":" + imageTag)
-                        .exec();
-            }));
+            Runtime.getRuntime().addShutdownHook(new Thread(compose::stop));
         }
 
         static McpSyncClient connected(Agent agent, String server) {
@@ -874,7 +864,12 @@ public class McpTests {
         public void eachEvidenceOfPiasSlowViewIsReachable() {
             var pias = customersPurchase("incident-04");
 
-            given(ScenarioSpecification.waitingOnlyFor(pias.checkedOut()))
+            var piasCheckedOutCart = scenario(
+                    ScenarioSpecification.waitingOnlyFor(pias.cart(), "carts"),
+                    ScenarioSpecification.waitingOnlyFor(
+                            pias.checkOut(), "shopping-carts-external", "orders-shopping_carts-external"));
+
+            given(piasCheckedOutCart)
                     .when(attempt(getOrderStatus(pias.customerId(), pias.orderId())))
                     .then(outcome -> {
                         assertThat(storedEventsOf(streamName(pias))).contains("OrderPlaced");

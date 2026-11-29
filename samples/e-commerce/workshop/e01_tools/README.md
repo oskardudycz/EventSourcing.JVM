@@ -26,6 +26,12 @@ Start the workshop with the scenario `tools`. It has no faults and no named cust
 WORKSHOP_SCENARIO=tools docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=tools
+```
+
 ## Tasks
 
 ### 1. One purchase in every tool
@@ -40,18 +46,18 @@ This task shows where one purchase leaves its traces, and what each tool shows o
 
 Your order id is `<customer id>-1`. Now find the same purchase in each tool:
 
-- **Tempo** (Grafana › **Explore** › Tempo, **TraceQL**): `{ span.eventdriven.stream.name = "Order-<customer id>-1" }`. Which traces are there, and which request started each one?
-- **pgweb** (<http://localhost:8081>): the events of `ShoppingCart-<customer id>-1`, `Order-<customer id>-1`, `Payment-<customer id>-1` and `Shipment-<customer id>-1` in the table `messages`. Use the saved query "Events of one stream, with their metadata" under **Query** › **Template** and put in your stream id. In which order did the events get stored?
-- **Kafbat UI** (<http://localhost:8090>): your messages on the topics `orders-internal`, `payments-requests`, `payments-responses`, `shipments-requests` and `shipments-responses`. Filter the messages by your order id. What do the headers carry?
-- **pgweb** again: your order in the views (the saved query "Views of one order") and the positions of the [store subscriptions](../README.md#store-subscription-and-checkpoint) in `processor_checkpoints` (the saved query "Subscription checkpoints").
-- **Grafana** › **Dashboards** › **Purchases**: one more completed order.
+- **Tempo** (Grafana › **Explore** › Tempo, **TraceQL**): `{ span.eventdriven.stream.name = "Order-<customer id>-1" }`. Which traces are there, and which request started each one? Where did your payment on the sandbox page and your **Send** end up?
+- **pgweb** (<http://localhost:8081>): the events of `ShoppingCart-<customer id>-1`, `Order-<customer id>-1`, `Payment-<customer id>-1` and `Shipment-<customer id>-1` in the table `messages`. Use the saved query "Events of one stream, with their metadata" under **Query** › **Template**: it shows the newest stream, and its first comment shows where to put in your stream id. In which order did the events get stored?
+- **Kafbat UI** (<http://localhost:8090>): your messages on the topics `shopping_carts-external`, `orders-internal`, `payments-requests`, `payments-responses`, `shipments-requests` and `shipments-responses`. Filter the messages by your order id. What do the headers carry?
+- **pgweb** again: your order in the views (the saved query "Views of one order", with your order's id `urn:ecommerce:order:<customer id>-1`) and the positions of the [store subscriptions](../README.md#store-subscription-and-checkpoint) in `processor_checkpoints` (the saved query "Subscription checkpoints").
+- **Grafana** › **Dashboards** › **Purchases**: what does it show of your purchase?
 
-On RabbitMQ (`MESSAGING_BUS=rabbitmq`), the management UI at <http://localhost:15672> shows the queues instead of the topics. Look for your messages there, too. What can't you see?
+Then restart the workshop on RabbitMQ (`MESSAGING_BUS=rabbitmq WORKSHOP_SCENARIO=tools docker compose --profile workshop up`, or `./gradlew workshop -Pscenario=tools -Pbus=rabbitmq`) and buy again. The management UI at <http://localhost:15672> (user and password `guest`) shows the queues instead of the topics. Look for your messages there. What can't you see? On Kafka, the management UI has no queues.
 
 <details>
 <summary>Hint</summary>
 
-Each click you made is its own request, so look for more than one trace. The payment and shipment ids are in the order's events; `message_data` holds them. Compare what Kafbat UI shows of a message after it was read with what the RabbitMQ management UI shows.
+Each click you made is its own request with its own trace, but the query finds only the traces that reached your order. To see all of yours, search by `span.customerId`. The payment and shipment ids are in the order's events; `message_data` holds them. Compare what Kafbat UI shows of a message after it was read with what the RabbitMQ management UI shows.
 
 </details>
 

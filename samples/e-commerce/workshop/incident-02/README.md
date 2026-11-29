@@ -6,6 +6,12 @@
 WORKSHOP_SCENARIO=incident-02 docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=incident-02
+```
+
 ## The ticket
 
 > **Finance:** "Was this customer charged twice? The broker had a few hiccups this morning. The customer is `fcdeb9f9-aa91-4343-b793-0c987cc76263`."

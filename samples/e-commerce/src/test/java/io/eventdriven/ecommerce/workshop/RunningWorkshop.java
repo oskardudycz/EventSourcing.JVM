@@ -31,7 +31,6 @@ import tools.jackson.databind.json.JsonMapper;
 final class RunningWorkshop {
     static final String IMAGE = "ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce";
     static final String EVENTCATALOG_IMAGE = "ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce-eventcatalog";
-    static final String RABBITMQ_MCP_IMAGE = "ghcr.io/oskardudycz/eventsourcing.jvm/e-commerce-rabbitmq-mcp";
     static final String LOCAL_IMAGE_TAG = "workshop-tests";
     private static final Duration STARTUP = Duration.ofMinutes(5);
     private static final JsonMapper json = JsonMapper.builder().build();
@@ -109,10 +108,7 @@ final class RunningWorkshop {
 
     static void removeLocalImages() {
         var docker = DockerClientFactory.instance().client();
-        for (var image : List.of(
-                IMAGE + ":" + LOCAL_IMAGE_TAG,
-                EVENTCATALOG_IMAGE + ":" + LOCAL_IMAGE_TAG,
-                RABBITMQ_MCP_IMAGE + ":" + LOCAL_IMAGE_TAG)) {
+        for (var image : List.of(IMAGE + ":" + LOCAL_IMAGE_TAG, EVENTCATALOG_IMAGE + ":" + LOCAL_IMAGE_TAG)) {
             if (!docker.listImagesCmd().withReferenceFilter(image).exec().isEmpty())
                 docker.removeImageCmd(image).exec();
         }

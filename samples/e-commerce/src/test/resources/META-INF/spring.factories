@@ -1,1 +1,2 @@
 org.springframework.boot.EnvironmentPostProcessor=io.eventdriven.testing.tracing.ExportToRunningGrafana
+org.springframework.test.context.TestExecutionListener=io.eventdriven.testing.tracing.TraceFileFlushing

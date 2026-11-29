@@ -28,6 +28,12 @@ Start the workshop with the scenario `concurrency-and-consistency`. It has no na
 WORKSHOP_SCENARIO=concurrency-and-consistency docker compose --profile workshop up
 ```
 
+Or, with a JDK, run the shop and the shopper from your local code, next to the same services:
+
+```shell
+./gradlew workshop -Pscenario=concurrency-and-consistency
+```
+
 ## Tasks
 
 ### 1. Two tabs on one cart
