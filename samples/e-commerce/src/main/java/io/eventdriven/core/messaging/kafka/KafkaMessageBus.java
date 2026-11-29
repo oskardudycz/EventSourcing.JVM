@@ -465,9 +465,9 @@ public class KafkaMessageBus implements MessageBus, ConsumersPerQueue, SmartLife
 
             var metadata = context.received(messageId, new MessageSource.InQueue(queue));
 
-            try (var _ = context.handling("handle " + message.getClass().getSimpleName(), metadata)) {
+            context.handle("handle " + message.getClass().getSimpleName(), metadata, () -> {
                 for (var handle : handlers) handle.accept(new MessageEnvelope<>(message, metadata));
-            }
+            });
         };
     }
 

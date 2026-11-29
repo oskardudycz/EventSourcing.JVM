@@ -66,10 +66,9 @@ public class InMemoryMessageBus implements MessageBus {
                             var _ = context.publishing(values)) {
                         var metadata = context.received(values.messageId(), new MessageSource.InQueue(binding.queue()));
 
-                        try (var _ =
-                                context.handling("handle " + message.getClass().getSimpleName(), metadata)) {
+                        context.handle("handle " + message.getClass().getSimpleName(), metadata, () -> {
                             for (var handle : handlers) handle.accept(new MessageEnvelope<>(message, metadata));
-                        }
+                        });
                     }
             }
         }

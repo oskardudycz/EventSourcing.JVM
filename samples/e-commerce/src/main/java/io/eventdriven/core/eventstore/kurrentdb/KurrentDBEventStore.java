@@ -177,11 +177,14 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
         var event = deserialize(resolvedEvent);
         var metadata = metadataOf(resolvedEvent);
 
-        try (var _ = context.handling("handle %s".formatted(event.getClass().getSimpleName()), metadata)) {
-            checkpoints.handle(
-                    name,
-                    metadata.stream().logPosition(),
-                    () -> handler.accept(new MessageEnvelope<>(event, metadata)));
+        try {
+            context.handle(
+                    "handle %s".formatted(event.getClass().getSimpleName()),
+                    metadata,
+                    () -> checkpoints.handle(
+                            name,
+                            metadata.stream().logPosition(),
+                            () -> handler.accept(new MessageEnvelope<>(event, metadata))));
         } finally {
             EventStoreObservations.delivered(context, name, metadata);
         }

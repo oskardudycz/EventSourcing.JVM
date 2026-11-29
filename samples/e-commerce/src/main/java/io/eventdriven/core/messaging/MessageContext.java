@@ -149,13 +149,22 @@ public class MessageContext {
         return tracer.currentTraceContext().wrap(task);
     }
 
-    public Scope handling(String stepName, MessageMetadata metadata) {
+    /** Runs the handling of a received message as its own span, which records the failure when the handling fails. */
+    public void handle(String stepName, MessageMetadata metadata, Runnable handling) {
         var step = startStep(stepName, metadata)
                 .tag(MESSAGE_ID_ATTRIBUTE, metadata.messageId())
                 .tag(CORRELATION_ID_ATTRIBUTE, metadata.correlationId())
                 .tag(CAUSATION_ID_ATTRIBUTE, metadata.causationId());
 
-        return stepScope(step, metadata.customerId(), () -> handling(metadata.messageId(), metadata.correlationId()));
+        try (var _ = stepScope(
+                step, metadata.customerId(), () -> handling(metadata.messageId(), metadata.correlationId()))) {
+            try {
+                handling.run();
+            } catch (RuntimeException | Error failure) {
+                step.error(failure);
+                throw failure;
+            }
+        }
     }
 
     public Scope continuing(String stepName, MessageMetadata lastEvent) {

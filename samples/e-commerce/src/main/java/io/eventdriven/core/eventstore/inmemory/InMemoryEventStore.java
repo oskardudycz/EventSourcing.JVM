@@ -179,17 +179,19 @@ public class InMemoryEventStore implements EventStore {
                     if (subscriber.accepts(entry)) {
                         try {
                             var envelope = toEnvelope(entry);
+                            var checkpoint = new Checkpoint(0, position);
 
-                            try (var _ = context.handling(
+                            context.handle(
                                     "handle %s"
                                             .formatted(envelope.message()
                                                     .getClass()
                                                     .getSimpleName()),
-                                    envelope.metadata())) {
-                                subscriber.handler.accept(envelope);
-                                EventStoreObservations.delivered(context, subscriber.name, envelope.metadata());
-                                subscriber.progress.handled(new Checkpoint(0, position));
-                            }
+                                    envelope.metadata(),
+                                    () -> {
+                                        subscriber.handler.accept(envelope);
+                                        EventStoreObservations.delivered(context, subscriber.name, envelope.metadata());
+                                        subscriber.progress.handled(checkpoint);
+                                    });
                         } catch (RuntimeException e) {
                             logger.error(
                                     "Subscriber '{}' failed on {} at log position {}; it will get it again on the next append",

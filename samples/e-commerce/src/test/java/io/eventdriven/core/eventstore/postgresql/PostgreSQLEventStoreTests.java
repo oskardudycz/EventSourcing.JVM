@@ -16,6 +16,8 @@ import io.eventdriven.core.subscriptions.SubscriptionCheckpoints;
 import io.eventdriven.testing.projections.ProjectionsDatabase;
 import io.eventdriven.testing.tracing.TestTracing;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.sdk.trace.data.EventData;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -24,6 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
@@ -270,6 +273,38 @@ public class PostgreSQLEventStoreTests extends DurableEventStoreTests {
                     assertThat(span.getName()).isEqualTo("handle ItemAdded");
                     assertThat(span.getTraceId()).isEqualTo(appendSpan.context().traceId());
                 }));
+    }
+
+    @Test
+    public void theHandlingSpanOfAFailedDeliveryShowsTheError() {
+        var store = newStore(ProjectionsDatabase.H2, POLL_INTERVAL);
+        var deliveries = new AtomicInteger();
+        store.subscribe(subscriptionName(), List.of(ItemAdded.class), envelope -> {
+            if (envelope.metadata().stream().streamId().equals(streamId) && deliveries.incrementAndGet() == 1)
+                throw new IllegalStateException("The view's database is unreachable");
+        });
+        var appendSpan = tracing.tracer().nextSpan().name("append").start();
+
+        try (var _ = tracing.tracer().withSpan(appendSpan)) {
+            store.append(streamId, new ItemAdded(cartId, "t-shirt"));
+        } finally {
+            appendSpan.end();
+        }
+
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(tracing.finishedSpans())
+                        .filteredOn(span -> span.getName().equals("handle ItemAdded"))
+                        .filteredOn(span ->
+                                span.getTraceId().equals(appendSpan.context().traceId()))
+                        .satisfiesExactlyInAnyOrder(
+                                span -> {
+                                    assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+                                    assertThat(span.getEvents())
+                                            .extracting(EventData::getName)
+                                            .contains("exception");
+                                },
+                                span -> assertThat(span.getStatus().getStatusCode())
+                                        .isEqualTo(StatusCode.UNSET)));
     }
 
     private PostgreSQLEventStore newStore(ProjectionsDatabase projections, Duration pollInterval) {
