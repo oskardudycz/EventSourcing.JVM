@@ -62,13 +62,13 @@ This task shows how a client of the web API learns which version it read, and wh
 In Swagger UI (<http://localhost:8080/swagger-ui/index.html>):
 
 1. Read your current cart, and note the response headers.
-2. Add a product, and read the cart again. What changed in the headers?
-3. Send `RemoveProductItemFromShoppingCart` or `CheckOutShoppingCart` with the value from step 1 in `If-Match`. What does it answer, and which header tells you the current version?
+2. Add a product. Which `ETag` does the add answer? Read the cart right after it: does the read answer the same? Read it once more, with the value from step 1 in `If-None-Match`.
+3. Send `RemoveProductItemFromShoppingCart` or `CheckOutShoppingCart` with the value from step 1 in `If-Match`. What does it answer, and how do you learn the current version?
 
 <details>
 <summary>Hint</summary>
 
-Compare the header value with the cart stream's last `stream_position` in pgweb.
+Compare the header value with the cart stream's last `stream_position` in pgweb. The cart is read from a view, which the cart's events update.
 
 </details>
 
