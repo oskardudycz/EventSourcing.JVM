@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -99,6 +100,7 @@ public class KafkaMessageBus implements MessageBus, ConsumersPerQueue, SmartLife
     private static final String ALL_MESSAGES = "#";
     private static final Duration CATCH_UP_CHECK_INTERVAL = Duration.ofMillis(50);
     private static final Duration STOP_TIMEOUT = Duration.ofSeconds(30);
+    private static final Duration ASSIGNMENT_TIMEOUT = Duration.ofSeconds(10);
 
     public record FailureHandling(
             MessageFailureStrategy strategy,
@@ -323,7 +325,14 @@ public class KafkaMessageBus implements MessageBus, ConsumersPerQueue, SmartLife
     @Override
     public void consumersPerQueue(int count) {
         consumersPerQueue = count;
-        queueContainers().forEach(this::applyConsumersPerQueue);
+        var running = queueContainers().stream()
+                .filter(ConcurrentMessageListenerContainer::isRunning)
+                .toList();
+
+        stopAll(running);
+        queueContainers().forEach(container -> container.setConcurrency(count));
+        running.forEach(ConcurrentMessageListenerContainer::start);
+        whenEachConsumerHasPartitions(running);
     }
 
     private List<ConcurrentMessageListenerContainer<String, byte[]>> queueContainers() {
@@ -332,12 +341,50 @@ public class KafkaMessageBus implements MessageBus, ConsumersPerQueue, SmartLife
                 .toList();
     }
 
-    private void applyConsumersPerQueue(ConcurrentMessageListenerContainer<String, byte[]> container) {
-        var wasRunning = container.isRunning();
-        if (wasRunning) container.stop();
+    private static void stopAll(List<ConcurrentMessageListenerContainer<String, byte[]>> containers) {
+        var stopped = new CountDownLatch(containers.size());
+        containers.forEach(container -> container.stop(stopped::countDown));
 
-        container.setConcurrency(consumersPerQueue);
-        if (wasRunning) container.start();
+        try {
+            if (!stopped.await(STOP_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
+                throw new IllegalStateException("The queue consumers didn't stop in time");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Waiting for the queue consumers to stop was interrupted", e);
+        }
+    }
+
+    private void whenEachConsumerHasPartitions(List<ConcurrentMessageListenerContainer<String, byte[]>> containers) {
+        var deadline = Instant.now().plus(ASSIGNMENT_TIMEOUT);
+
+        for (var container : containers) {
+            while (!eachConsumerHasPartitions(container)) {
+                if (Instant.now().isAfter(deadline))
+                    throw new IllegalStateException("The consumers of group '%s' didn't get their partitions in time"
+                            .formatted(container.getGroupId()));
+                try {
+                    Thread.sleep(CATCH_UP_CHECK_INTERVAL);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(
+                            "Waiting for the consumers of group '%s' to get their partitions was interrupted"
+                                    .formatted(container.getGroupId()),
+                            e);
+                }
+            }
+        }
+    }
+
+    private boolean eachConsumerHasPartitions(ConcurrentMessageListenerContainer<String, byte[]> container) {
+        var consumers = container.getContainers();
+        var assigned = consumers.stream()
+                .map(consumer ->
+                        Objects.requireNonNullElse(consumer.getAssignedPartitions(), List.<TopicPartition>of()))
+                .toList();
+
+        return consumers.size() == consumersPerQueue
+                && assigned.stream().noneMatch(Collection::isEmpty)
+                && assigned.stream().mapToInt(Collection::size).sum() == PARTITIONS;
     }
 
     @Override
