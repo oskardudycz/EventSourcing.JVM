@@ -297,12 +297,13 @@ public class KafkaMessageBus implements MessageBus, ConsumersPerQueue, SmartLife
                 .filter(container -> which.test(container.getGroupId()))
                 .toList();
 
-        whenCaughtUp(routing, failedAttemptsBefore, deadline);
+        whenCaughtUp(routing, which, failedAttemptsBefore, deadline);
         whenCaughtUp(
                 containers.stream()
                         .filter(container -> !routingContainers.contains(container))
                         .filter(container -> which.test(container.getGroupId()))
                         .toList(),
+                which,
                 failedAttemptsBefore,
                 deadline);
 
@@ -608,11 +609,12 @@ public class KafkaMessageBus implements MessageBus, ConsumersPerQueue, SmartLife
     }
 
     // A consumer has caught up when its group's committed offsets reach the end offsets taken at the start of the wait,
-    // or when it is failed and failed the configured attempts again during the wait.
+    // or when it is failed and failed the configured attempts again during the wait, or when it is no longer selected.
     // Kafka has no push notification for that, so the check is retried after a short delay until the deadline.
     // One request reads the end offsets of every topic and one reads the committed offsets of every group.
     private void whenCaughtUp(
             List<ConcurrentMessageListenerContainer<String, byte[]>> containers,
+            Predicate<String> which,
             Map<String, Long> failedAttemptsBefore,
             Instant deadline) {
         if (containers.isEmpty()) return;
@@ -633,6 +635,7 @@ public class KafkaMessageBus implements MessageBus, ConsumersPerQueue, SmartLife
         try {
             checks.invoke(() -> {
                 var behind = groupsBehind(catchUpClient, topicsByGroup, endOffsets).stream()
+                        .filter(which)
                         .filter(group -> failuresOf(group, failedAttemptsBefore).isEmpty())
                         .toList();
                 if (!behind.isEmpty())

@@ -292,4 +292,26 @@ public abstract class BrokerMessageBusTests extends MessageBusTests {
         assertThat(stopped.await(30, TimeUnit.SECONDS)).isTrue();
         assertThat(((SmartLifecycle) messageBus).isRunning()).isFalse();
     }
+
+    @Test
+    public void aQueueThatIsNoLongerSelectedDuringTheWaitIsNotWaitedFor() {
+        var handling = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        messageBus.subscribe(orders, OrderPlaced.class, event -> {
+            handling.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        messageBus.publish(List.of(new OrderPlaced("order-1")));
+
+        try {
+            assertThat(messageBus.whenCaughtUp(Duration.ofSeconds(10), queue -> handling.getCount() > 0))
+                    .isEmpty();
+        } finally {
+            release.countDown();
+        }
+    }
 }

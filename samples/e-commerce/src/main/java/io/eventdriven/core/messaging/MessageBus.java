@@ -57,8 +57,9 @@ public interface MessageBus extends CatchingUp {
 
     /**
      * Waits until each selected queue this bus consumes has handled or dead-lettered every message published before the
-     * call, or failed again during the wait on a message it is failed on. Returns the failed ones. A bus that isn't
-     * running handles nothing, so it returns at once. Fails when the wait takes longer than the timeout.
+     * call, or failed again during the wait on a message it is failed on. A queue that stops being selected during the
+     * wait is no longer waited for. Returns the failed ones. A bus that isn't running handles nothing, so it returns at
+     * once. Fails when the wait takes longer than the timeout.
      */
     @Override
     List<Failed> whenCaughtUp(Duration timeout, Predicate<String> which);
