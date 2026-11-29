@@ -30,7 +30,7 @@ In every case of this exercise, nothing needs to change. What differs is what ma
 
 **What you find**
 
-- The orders module got Chloe's `PaymentAuthorized` **twice**: two `handle PaymentAuthorized` spans with the same `messaging.message.id`. On `payments-responses`, there are two messages with the same `messageId`.
+- The orders module got Chloe's `PaymentAuthorized` **twice**: two `handle PaymentAuthorized` spans under `orders-payments-responses process`, with the same `messaging.message.id`. The trace has three more spans with that name, under the payment's append: the payments module's two views and the store subscription `payments-external` handle the stored event once each. On `payments-responses`, there are two messages with the same `messageId`.
 - It handled **two** `RecordOrderPaymentAuthorization` commands. The first stored `OrderPaymentAuthorized`, and `OrderConfirmed` too if her stock was already reserved: for example from version `0` to `1`, or from `1` to `3`. The second has the same version before and after, and stored nothing.
 - Chloe's payment stream has **one** `PaymentCaptured`. That is the charge.
 
