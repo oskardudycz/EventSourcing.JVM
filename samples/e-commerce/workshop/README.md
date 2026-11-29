@@ -67,7 +67,7 @@ Open only this sample's folder, `samples/e-commerce`, in your terminal and in yo
 If you ran this sample before, remove its data once before the first exercise, in `samples/e-commerce`. The Docker and the Gradle start use the same data, so this is the command for both:
 
 ```shell
-docker compose --profile all down -v
+docker compose --profile all --profile workshop down -v
 ```
 
 The views' tables keep the shape of the version that created them. An older table can refuse a row of the current version, and then that view stops, with no fault switched on.
