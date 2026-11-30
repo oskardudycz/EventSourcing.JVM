@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.TransientDataAccessResourceException;
 
 public abstract class DurableEventStoreMetadataTests extends EventStoreMetadataTests {
     private final String name = "stuck-" + UUID.randomUUID();
@@ -67,7 +68,7 @@ public abstract class DurableEventStoreMetadataTests extends EventStoreMetadataT
                 .handle(name, checkpoint.transactionId(), checkpoint.position(), () -> {});
 
         return eventStore().subscribe(name, List.of(Stuck.class), envelope -> {
-            if (failing.get()) throw new IllegalStateException("The view's database is down");
+            if (failing.get()) throw new TransientDataAccessResourceException("The view's database is down");
         });
     }
 

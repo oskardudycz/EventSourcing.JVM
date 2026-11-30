@@ -4,6 +4,7 @@ import io.eventdriven.core.configuration.Settings;
 import io.eventdriven.core.subscriptions.SubscriptionCheckpoint;
 import io.eventdriven.core.subscriptions.SubscriptionCheckpointRepository;
 import io.eventdriven.core.subscriptions.SubscriptionCheckpoints;
+import io.eventdriven.core.subscriptions.SubscriptionDeadLetterRepository;
 import javax.sql.DataSource;
 import org.hibernate.cfg.AvailableSettings;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,7 +43,9 @@ public class ProjectionsDatabaseConfig {
 
     @Bean
     SubscriptionCheckpoints subscriptionCheckpoints(
-            SubscriptionCheckpointRepository repository, PlatformTransactionManager transactionManager) {
-        return new SubscriptionCheckpoints(repository, transactionManager);
+            SubscriptionCheckpointRepository repository,
+            SubscriptionDeadLetterRepository deadLetters,
+            PlatformTransactionManager transactionManager) {
+        return new SubscriptionCheckpoints(repository, deadLetters, transactionManager);
     }
 }

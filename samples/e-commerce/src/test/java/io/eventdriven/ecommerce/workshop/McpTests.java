@@ -520,25 +520,24 @@ public class McpTests {
         }
 
         @Test
-        public void theAgentFindsTheEventThatStopsTheOrderStatuses() {
-            given(scenario(
-                            new TestStep[] {switchFault("finn-order-status-write-fails", true)},
-                            finnsPurchase.waitingForThePayment()))
-                    .when(payOnTheCheckoutPage(finnsPurchase.paymentId(), ScenarioSpecification.card))
-                    .then(expectFailed("order-statuses"), outcome -> {
+        public void theAgentReadsTheDeadLetterOfTheOrderStatusesWithItsReason() {
+            given(scenario(new TestStep[] {switchFault("finn-too-long-tracking-numbers", true)}, finnsPurchase.paid()))
+                    .when(sendPackage(finnsPurchase.orderId()))
+                    .then(outcome -> {
                         eventually(() -> assertThat(sql("""
-                                        select m.stream_id, m.message_type
-                                        from messages m join processor_checkpoints c on c.processor_id = 'order-statuses'
-                                        where (m.transaction_id, m.global_position)
-                                              > (c.last_processed_transaction_id::text::xid8, c.last_processed_position)
-                                        order by m.transaction_id, m.global_position
-                                        limit 1
-                                        """)).contains(streamName(finnsPurchase), "OrderConfirmed"));
+                                        select stream_id, message_type, reason
+                                        from subscription_dead_letters
+                                        where subscription_name = 'order-statuses'
+                                        """))
+                                .contains(
+                                        streamName(finnsPurchase),
+                                        "OrderPackageSent",
+                                        "value too long for type character varying(255)"));
                         eventually(() -> assertThat(logs("{service_name=\"e-commerce\"} |= \"order-statuses\""))
-                                .contains("Subscription 'order-statuses' failed"));
+                                .contains("Subscription 'order-statuses' dead-lettered the event"));
                     });
 
-            given().when(switchFault("finn-order-status-write-fails", false)).then();
+            given().when(switchFault("finn-too-long-tracking-numbers", false)).then();
         }
 
         @Test

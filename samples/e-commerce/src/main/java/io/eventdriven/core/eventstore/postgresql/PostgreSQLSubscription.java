@@ -84,7 +84,7 @@ final class PostgreSQLSubscription {
     void poll() {
         if (closed || Instant.now().isBefore(retryAt)) return;
 
-        Checkpoint handling = null;
+        @Nullable StoredMessage handling = null;
         try {
             if (cursor == null) cursor = lastProcessed();
 
@@ -96,7 +96,7 @@ final class PostgreSQLSubscription {
                     if (closed) return;
 
                     if (typeNames.contains(message.type())) {
-                        handling = message.checkpoint();
+                        handling = message;
                         handle(PostgreSQLEventStore.eventOf(message, serializer));
                         progress.handled(message.checkpoint());
                         handling = null;
@@ -149,14 +149,26 @@ final class PostgreSQLSubscription {
         }
     }
 
-    private void fail(@Nullable Checkpoint handling, Exception cause) {
+    private void fail(@Nullable StoredMessage handling, Exception cause) {
         cursor = null;
         if (closed) return;
+
+        if (handling != null && progress.failed(handling.checkpoint(), cause)) {
+            deadLetter(handling, cause);
+            return;
+        }
 
         var delay = nextDelay();
         retryAt = Instant.now().plusMillis(delay);
         logger.error("Subscription '{}' failed; it continues from its checkpoint in {} ms", name, delay, cause);
-        if (handling != null) progress.failed(handling, cause);
+    }
+
+    private void deadLetter(StoredMessage message, Exception cause) {
+        checkpoints.deadLetter(
+                name, message.checkpoint(), message.streamId(), message.messageId(), message.type(), cause);
+        EventStoreObservations.deadLettered(context, name, message.type());
+        progress.handled(message.checkpoint());
+        resetBackOff();
     }
 
     private long nextDelay() {

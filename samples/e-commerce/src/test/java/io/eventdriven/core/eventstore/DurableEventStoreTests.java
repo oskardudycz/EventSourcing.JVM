@@ -29,6 +29,8 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 public abstract class DurableEventStoreTests extends EventStoreTests {
@@ -130,7 +132,7 @@ public abstract class DurableEventStoreTests extends EventStoreTests {
     public record UnreadableOnPurpose(int count) {}
 
     @Test
-    public void aSubscribedEventThatCantBeReadIsRetriedAndTheCheckpointStays() {
+    public void aSubscribedEventThatCantBeReadIsDeadLetteredAndTheSubscriptionGoesOn() {
         var name = subscriptionName();
         var reads = new AtomicInteger();
         var countingSerializer =
@@ -143,18 +145,47 @@ public abstract class DurableEventStoreTests extends EventStoreTests {
                 };
         var store = newStore(ProjectionsDatabase.H2, countingSerializer);
         var received = new CopyOnWriteArrayList<Object>();
-        var readable = store.append(streamId, new ItemAdded(cartId, "t-shirt"));
+        store.append(streamId, new ItemAdded(cartId, "t-shirt"));
         appendRawEvent(streamId, UnreadableOnPurpose.class.getName(), "{\"count\":\"not a number\"}");
+        var next = store.append(streamId, ExpectedStreamVersion.any(), new ItemAdded(cartId, "hoodie"));
 
-        var subscription = store.subscribe(name, List.of(ItemAdded.class, UnreadableOnPurpose.class), envelope -> {
+        store.subscribe(name, List.of(ItemAdded.class, UnreadableOnPurpose.class), envelope -> {
             if (envelope.metadata().stream().streamId().equals(streamId)) received.add(envelope.message());
         });
 
-        subscription.whenProcessed(((EventStore.AppendResult.Success) readable).lastEvent());
-        await().atMost(Duration.ofSeconds(30)).until(() -> reads.get() > 1);
-        assertThat(received).containsExactly(new ItemAdded(cartId, "t-shirt"));
-        assertThat(ProjectionsDatabase.H2.bean(SubscriptionCheckpoints.class).lastProcessed(name))
-                .hasValue(((EventStore.AppendResult.Success) readable).lastEvent());
+        await().atMost(Duration.ofSeconds(30))
+                .untilAsserted(() -> assertThat(received)
+                        .containsExactly(new ItemAdded(cartId, "t-shirt"), new ItemAdded(cartId, "hoodie")));
+        assertThat(reads).hasValue(FAILED_AFTER_ATTEMPTS);
+        var checkpoints = ProjectionsDatabase.H2.bean(SubscriptionCheckpoints.class);
+        assertThat(checkpoints.deadLetters(name)).singleElement().satisfies(deadLetter -> {
+            assertThat(deadLetter.streamId()).isEqualTo(streamId);
+            assertThat(deadLetter.messageType()).isEqualTo(UnreadableOnPurpose.class.getName());
+        });
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(checkpoints.lastProcessed(name)).hasValue(lastEventOf(next)));
+    }
+
+    @Test
+    public void aDeadLetteredEventIsStoredWithItsReasonAndTheCheckpointMovesPastIt() {
+        var name = subscriptionName();
+        var store = newStore(ProjectionsDatabase.H2);
+        store.subscribe(name, List.of(ItemAdded.class), envelope -> {
+            if (envelope.message().equals(new ItemAdded(cartId, "hoodie")))
+                throw new DataIntegrityViolationException("value too long for type character varying(255)");
+        });
+        var failing = store.append(streamId, new ItemAdded(cartId, "hoodie"));
+        var next = store.append(streamId, ExpectedStreamVersion.any(), new ItemAdded(cartId, "t-shirt"));
+
+        assertThat(store.whenCaughtUp(Duration.ofSeconds(30), name::equals)).isEmpty();
+        var checkpoints = ProjectionsDatabase.H2.bean(SubscriptionCheckpoints.class);
+        assertThat(checkpoints.deadLetters(name)).singleElement().satisfies(deadLetter -> {
+            assertThat(deadLetter.checkpoint()).isEqualTo(lastEventOf(failing));
+            assertThat(deadLetter.streamId()).isEqualTo(streamId);
+            assertThat(deadLetter.messageType()).isEqualTo(serializer().typeNameOf(ItemAdded.class));
+            assertThat(deadLetter.reason()).contains("value too long for type character varying(255)");
+        });
+        assertThat(checkpoints.lastProcessed(name)).hasValue(lastEventOf(next));
     }
 
     @Test
@@ -166,7 +197,7 @@ public abstract class DurableEventStoreTests extends EventStoreTests {
             if (!envelope.metadata().stream().streamId().equals(streamId)) return;
 
             failures.incrementAndGet();
-            throw new IllegalStateException("projection is down");
+            throw new TransientDataAccessResourceException("projection is down");
         });
         store.append(streamId, new ItemAdded(cartId, "t-shirt"));
         await().atMost(Duration.ofSeconds(10)).until(() -> failures.get() > 0);
@@ -190,7 +221,7 @@ public abstract class DurableEventStoreTests extends EventStoreTests {
         store.subscribe(subscriptionName(), List.of(ItemAdded.class), envelope -> {
             if (!envelope.metadata().stream().streamId().equals(streamId)) return;
 
-            if (attempts.incrementAndGet() < 4) throw new IllegalStateException("projection is down");
+            if (attempts.incrementAndGet() < 4) throw new TransientDataAccessResourceException("projection is down");
             received.add(envelope.message());
         });
 
@@ -207,7 +238,7 @@ public abstract class DurableEventStoreTests extends EventStoreTests {
         var store = newStore(ProjectionsDatabase.H2);
         store.subscribe(name, List.of(ItemAdded.class), envelope -> {
             if (envelope.message().equals(new ItemAdded(cartId, "hoodie")))
-                throw new IllegalStateException("projection is down");
+                throw new TransientDataAccessResourceException("projection is down");
         });
         var handled = store.append(streamId, new ItemAdded(cartId, "t-shirt"));
         var failing = store.append(streamId, ExpectedStreamVersion.any(), new ItemAdded(cartId, "hoodie"));
@@ -227,7 +258,7 @@ public abstract class DurableEventStoreTests extends EventStoreTests {
             if (!envelope.metadata().stream().streamId().equals(streamId)) return;
 
             attempts.incrementAndGet();
-            throw new IllegalStateException("projection is down");
+            throw new TransientDataAccessResourceException("projection is down");
         });
         store.append(streamId, new ItemAdded(cartId, "t-shirt"));
         await().atMost(Duration.ofSeconds(10)).until(() -> attempts.get() > 0);

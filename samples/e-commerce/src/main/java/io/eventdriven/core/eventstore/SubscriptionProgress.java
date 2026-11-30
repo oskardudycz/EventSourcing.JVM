@@ -1,6 +1,7 @@
 package io.eventdriven.core.eventstore;
 
 import io.eventdriven.core.messaging.MessageContext;
+import io.eventdriven.core.messaging.UnreadableMessageException;
 import io.eventdriven.core.processing.CatchingUp.Failed;
 import java.time.Duration;
 import java.util.Optional;
@@ -10,6 +11,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.NonTransientDataAccessException;
 
 public final class SubscriptionProgress implements Subscription {
     private static final Logger logger = LoggerFactory.getLogger(SubscriptionProgress.class);
@@ -49,7 +52,11 @@ public final class SubscriptionProgress implements Subscription {
         }
     }
 
-    public void failed(Checkpoint checkpoint, Throwable cause) {
+    /**
+     * Records a failed attempt at the event at the checkpoint. Returns true when the event has to be dead-lettered: it
+     * failed as many times as allowed, and the failure happens the same way on every attempt.
+     */
+    public boolean failed(Checkpoint checkpoint, Throwable cause) {
         lock.lock();
         try {
             attempts = checkpoint.equals(failing) ? attempts + 1 : 1;
@@ -57,7 +64,17 @@ public final class SubscriptionProgress implements Subscription {
             failures++;
             changed.signalAll();
 
-            if (attempts < failedAfterAttempts) return;
+            if (attempts < failedAfterAttempts) return false;
+
+            if (failsForGood(cause)) {
+                logger.error(
+                        "Subscription '{}' dead-lettered the event at {} after {} attempts; it goes on with the next one",
+                        name,
+                        checkpoint,
+                        attempts,
+                        cause);
+                return true;
+            }
 
             if (failed == null)
                 logger.error(
@@ -67,9 +84,23 @@ public final class SubscriptionProgress implements Subscription {
                         attempts,
                         cause);
             failed = new Failed(name, checkpoint.toString(), cause);
+            return false;
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Tells a failure that will happen the same way on every attempt, such as data the database rejects or an event that
+     * can't be read, from any other failure, such as a lost connection or an unreachable broker, which may go away.
+     */
+    public static boolean failsForGood(Throwable cause) {
+        for (var current = cause; current != null; current = current.getCause()) {
+            if (current instanceof DataAccessResourceFailureException) return false;
+            if (current instanceof NonTransientDataAccessException || current instanceof UnreadableMessageException)
+                return true;
+        }
+        return false;
     }
 
     public Optional<Failed> failure() {

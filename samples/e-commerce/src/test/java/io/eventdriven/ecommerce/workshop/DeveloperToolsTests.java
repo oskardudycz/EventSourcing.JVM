@@ -10,13 +10,10 @@ import static org.springframework.http.HttpStatus.OK;
 import static org.springframework.http.HttpStatus.SEE_OTHER;
 
 import io.eventdriven.core.eventstore.faults.SubscriptionFaults;
-import io.eventdriven.core.eventstore.faults.SubscriptionFaults.EventMatch;
-import io.eventdriven.core.eventstore.faults.SubscriptionFaults.FailEveryWrite;
 import io.eventdriven.core.messaging.ConsumersPerQueue;
 import io.eventdriven.core.messaging.MessageBus;
 import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.ecommerce.OutsideWorld;
-import io.eventdriven.ecommerce.orders.OrderEvent.OrderConfirmed;
 import io.eventdriven.ecommerce.shipments.Shipment;
 import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
 import io.eventdriven.ecommerce.shop.ShopVisitor;
@@ -55,9 +52,6 @@ public class DeveloperToolsTests {
 
         @Autowired
         private SandboxWarehouse warehouse;
-
-        @Autowired
-        private SubscriptionFaults subscriptionFaults;
 
         @AfterEach
         void theScenarioStartsAgain() {
@@ -100,28 +94,27 @@ public class DeveloperToolsTests {
         }
 
         @Test
-        public void switchingFinnsWriteFaultOnFailsHisWriteWithoutARestart() {
-            given().when(switchFault("finn-order-status-write-fails", true))
+        public void switchingFinnsTrackingNumberFaultOnMakesTheWarehouseSendThemWithoutARestart() {
+            given().when(switchFault("finn-too-long-tracking-numbers", true))
                     .then(
                             expectResponse(SEE_OTHER),
-                            outcome -> assertThat(subscriptionFaults.isOn(finnsWrite()))
-                                    .isTrue());
+                            outcome ->
+                                    assertThat(finnsTrackingNumbersAreTooLong()).isTrue());
         }
 
         @Test
-        public void switchingFinnsWriteFaultOffEndsItWithoutARestart() {
-            given(switchFault("finn-order-status-write-fails", true))
-                    .when(switchFault("finn-order-status-write-fails", false))
+        public void switchingFinnsTrackingNumberFaultOffEndsItWithoutARestart() {
+            given(switchFault("finn-too-long-tracking-numbers", true))
+                    .when(switchFault("finn-too-long-tracking-numbers", false))
                     .then(
                             expectResponse(SEE_OTHER),
-                            outcome -> assertThat(subscriptionFaults.isOn(finnsWrite()))
-                                    .isFalse());
+                            outcome ->
+                                    assertThat(finnsTrackingNumbersAreTooLong()).isFalse());
         }
 
-        private static FailEveryWrite finnsWrite() {
+        private boolean finnsTrackingNumbersAreTooLong() {
             var finn = Scenarios.named("delivery-guarantees").customer("Finn").orElseThrow();
-            return new FailEveryWrite(EventMatch.of(
-                    "order-statuses", OrderConfirmed.class, finn.id().toString()));
+            return warehouse.isOnForCustomer(finn.id().toString(), SandboxWarehouse.Fault.TooLongTrackingNumbers);
         }
 
         private boolean evasStockCheckFails() {
@@ -144,7 +137,7 @@ public class DeveloperToolsTests {
                                     "delivery-guarantees",
                                     "The message broker is unreachable for 2 minutes",
                                     "The warehouse&#39;s stock check fails for Eva",
-                                    "Writing Finn&#39;s confirmed order to the order statuses fails",
+                                    "The warehouse sends Finn&#39;s packages with tracking numbers longer than 255 characters",
                                     "Switch off")));
         }
 

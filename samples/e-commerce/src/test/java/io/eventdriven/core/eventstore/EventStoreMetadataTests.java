@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.TransientDataAccessResourceException;
 
 public abstract class EventStoreMetadataTests {
     protected final TestTracing tracing = new TestTracing();
@@ -197,7 +198,8 @@ public abstract class EventStoreMetadataTests {
 
             publishedIds.add(context.inheritForPublished("test.Confirm", 0).messageId());
 
-            if (publishedIds.size() == 1) throw new IllegalStateException("The process crashed after publishing");
+            if (publishedIds.size() == 1)
+                throw new TransientDataAccessResourceException("The process crashed after publishing");
         });
 
         eventStore().append(streamId, new Opened("cart"));

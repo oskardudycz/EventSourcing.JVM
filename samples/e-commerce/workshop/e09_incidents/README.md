@@ -6,7 +6,7 @@ Each incident has its own scenario, so start the workshop with the scenario its 
 
 - [incident-01](./incident-01/): support can't see the payment part of a customer's purchase in one trace.
 - [incident-02](./incident-02/): finance asks whether a customer was charged twice.
-- [incident-03](./incident-03/): order pages stopped updating, for everyone.
+- [incident-03](./incident-03/): a customer's order page doesn't show a package that left the warehouse.
 - [incident-04](./incident-04/): a customer's order page says "Your order is being placed" for a long time.
 - [incident-05](./incident-05/): a customer's package left the warehouse, and there is no money for it.
 - [incident-06](./incident-06/): finance asks whether database errors made the shop count some revenue twice.

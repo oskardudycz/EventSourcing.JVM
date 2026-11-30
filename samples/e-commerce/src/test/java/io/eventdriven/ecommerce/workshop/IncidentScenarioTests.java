@@ -4,6 +4,7 @@ import static io.eventdriven.ecommerce.orders.OrderRequests.getOrderStatus;
 import static io.eventdriven.ecommerce.payments.PaymentRequests.payOnTheCheckoutPage;
 import static io.eventdriven.ecommerce.shipments.ShipmentRequests.sendPackage;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.http.HttpStatus.OK;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 
@@ -13,6 +14,7 @@ import io.eventdriven.testing.TestDatabases;
 import io.eventdriven.testing.logging.CapturedLogs;
 import io.eventdriven.testing.messaging.kafka.KafkaTopics;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -87,38 +89,47 @@ public abstract class IncidentScenarioTests {
         private final TestStep workshopRuns = theWorkshopRuns("incident-03");
 
         @AfterEach
-        void theOrderStatusesHandleOlgasEventOnceTheIncidentIsOver() {
+        void theIncidentEndsAfterEachTest() {
             given().when(theWorkshopStops()).then();
         }
 
         @Test
-        public void olgasConfirmationStopsTheOrderStatuses() {
+        public void olgasPackageIsDeadLetteredByTheOrderStatusesWithTheDatabasesReason() {
             var olgasPurchase = purchaseOf(customer("incident-03"));
 
-            given(scenario(workshopRuns, olgasPurchase.waitingForThePayment()))
-                    .when(payOnTheCheckoutPage(olgasPurchase.paymentId(), card))
-                    .then(expectFailed("order-statuses"));
+            given(scenario(workshopRuns, olgasPurchase.paid()))
+                    .when(sendPackage(olgasPurchase.orderId()))
+                    .then(
+                            outcome -> await().atMost(Duration.ofSeconds(30))
+                                    .untilAsserted(
+                                            () -> assertThat(deadLettersOf("order-statuses"))
+                                                    .anySatisfy(
+                                                            deadLetter -> assertThat(deadLetter)
+                                                                    .containsEntry(
+                                                                            "stream_id",
+                                                                            olgasPurchase
+                                                                                    .streams()
+                                                                                    .get(1))
+                                                                    .hasEntrySatisfying(
+                                                                            "reason",
+                                                                            reason -> assertThat((String) reason)
+                                                                                    .contains(
+                                                                                            "value too long for type character varying(255)")))));
         }
 
         @Test
-        public void anotherCustomersOrderPageAnswers503AfterOlgasConfirmation() {
+        public void anotherCustomersOrderPageStaysUpToDateAfterOlgasPackage() {
             var olgasPurchase = purchaseOf(customer("incident-03"));
             var laterPurchase = anotherCustomersPurchase();
-            var olgasConfirmedOrder = scenario(
-                    workshopRuns,
-                    olgasPurchase.waitingForThePayment(),
-                    waitingOnlyFor(
-                            payOnTheCheckoutPage(olgasPurchase.paymentId(), card),
-                            "payments-external",
-                            "orders-payments-responses"));
-            var laterCheckedOutCart = scenario(
-                    olgasConfirmedOrder,
-                    waitingOnlyFor(
-                            laterPurchase.checkedOut(), "shopping-carts-external", "orders-shopping_carts-external"));
 
-            given(laterCheckedOutCart)
-                    .when(attempt(getOrderStatus(laterPurchase.customerId(), laterPurchase.orderId())))
-                    .then(expectResponse(SERVICE_UNAVAILABLE), expectFailed("order-statuses"));
+            given(scenario(workshopRuns, olgasPurchase.paid(), laterPurchase.checkedOut()))
+                    .when(sendPackage(olgasPurchase.orderId()))
+                    .then(outcome -> await().atMost(Duration.ofSeconds(30))
+                            .untilAsserted(() ->
+                                    assertThat(deadLettersOf("order-statuses")).isNotEmpty()));
+
+            given().when(getOrderStatus(laterPurchase.customerId(), laterPurchase.orderId()))
+                    .then(expectResponse(OK));
         }
     }
 

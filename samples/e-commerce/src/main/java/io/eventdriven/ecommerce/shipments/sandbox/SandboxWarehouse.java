@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * Stands in for the warehouse and its fulfillment service. It keeps the stock and the packages it was asked to send,
@@ -39,7 +40,8 @@ public class SandboxWarehouse implements FulfillmentService {
 
     public enum Fault {
         Unreachable,
-        StockCheckFails
+        StockCheckFails,
+        TooLongTrackingNumbers
     }
 
     public record Package(
@@ -143,6 +145,10 @@ public class SandboxWarehouse implements FulfillmentService {
         if (moved(shipmentId, Status.Waiting, Status.Sent)) {
             var trackingNumber =
                     "SBX%010d".formatted(ThreadLocalRandom.current().nextLong(10_000_000_000L));
+            if (hasForItsCustomer(shipmentId, Fault.TooLongTrackingNumbers))
+                trackingNumber += IntStream.rangeClosed(1, 50)
+                        .mapToObj("/HUB%02d"::formatted)
+                        .collect(Collectors.joining());
             publishForItsCustomer(shipmentId, new ConfirmPackageSent(shipmentId, carrier, trackingNumber));
         }
     }
@@ -175,6 +181,13 @@ public class SandboxWarehouse implements FulfillmentService {
 
     private Set<Fault> faultsOfCustomer(String customerId) {
         return customerFaults.computeIfAbsent(customerId, id -> ConcurrentHashMap.newKeySet());
+    }
+
+    private boolean hasForItsCustomer(Shipment.Id shipmentId, Fault fault) {
+        var customerId = customers.get(shipmentId);
+
+        return faultsFor(shipmentId).contains(fault)
+                || (customerId != null && faultsOfCustomer(customerId).contains(fault));
     }
 
     private boolean has(Shipment.Id shipmentId, Fault fault) {

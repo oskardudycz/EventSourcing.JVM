@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.TransientDataAccessResourceException;
 
 public class InMemoryEventStoreTests extends EventStoreTests {
     protected static MessageSerializer serializer() {
@@ -169,7 +170,7 @@ public class InMemoryEventStoreTests extends EventStoreTests {
     @Test
     public void failingSubscriberDoesNotFailTheAppendNorStopOtherSubscribers() {
         eventStore.subscribe("ShoppingCartOpened", List.of(ShoppingCartOpened.class), envelope -> {
-            throw new IllegalStateException("projection is down");
+            throw new TransientDataAccessResourceException("projection is down");
         });
         eventStore.subscribe("other", List.of(ShoppingCartOpened.class), envelope -> log.add("other"));
 
@@ -183,7 +184,7 @@ public class InMemoryEventStoreTests extends EventStoreTests {
     public void failedEventIsDeliveredAgainOnTheNextAppendBeforeNewerEvents() {
         var attempts = new int[] {0};
         eventStore.subscribe("ProductItemAdded", List.of(ProductItemAdded.class), envelope -> {
-            if (attempts[0]++ == 0) throw new IllegalStateException("broker is down");
+            if (attempts[0]++ == 0) throw new TransientDataAccessResourceException("broker is down");
 
             log.add("added:" + ((ProductItemAdded) envelope.message()).productId());
         });

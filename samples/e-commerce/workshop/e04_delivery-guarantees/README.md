@@ -38,7 +38,7 @@ Or, with a JDK, run the shop and the shopper from your local code, next to the s
 | Eva | `3226d3c1-81d0-41bf-b7af-72f0adbfef2b` | 90 seconds after the shopper starts: buys and pays |
 | Finn | `d71184be-e623-4535-a812-00c73266270d` | 3 minutes after the shopper starts, and again every 2 minutes: buys, pays, and the shopper sends his package |
 
-Go through the tasks in this order. Dan and Eva shop at their moments: do Dan's task, then Eva's, which has a deadline. Then turn on the broker outage on the Developer tools page (<http://localhost:8080/developer-tools>). Turn on Finn's fault only after the outage, because it stops the order statuses of everyone after him.
+Go through the tasks in this order. Dan and Eva shop at their moments: do Dan's task, then Eva's, which has a deadline. Then turn on the broker outage on the Developer tools page (<http://localhost:8080/developer-tools>). Turn on Finn's fault only after the outage.
 
 ## Tasks
 
@@ -106,30 +106,31 @@ In the saved query's result, compare each store subscription's `last_processed_p
 
 </details>
 
-### 4. Finn's event stops the order statuses
+### 4. Finn's package and the order statuses
 
-This task shows what a [store subscription](../README.md#store-subscription-and-checkpoint) does with an event it can't handle.
+This task shows what a [store subscription](../README.md#store-subscription-and-checkpoint) does with an event it can never handle.
 
-After the outage, turn on "Writing Finn's confirmed order to the order statuses fails" on the Developer tools page. Wait for Finn's next purchase, and keep buying yourself.
+After the outage, turn on "The warehouse sends Finn's packages with tracking numbers longer than 255 characters" on the Developer tools page. Wait for Finn's next purchase and its package, and keep buying yourself.
 
-1. Check your new order's page. What does it say? Call `OrderStatus` in Swagger UI too. Does your list of orders show the new order?
-2. Which subscription falls behind on **Subscription lag**, and which alert fires? What does Loki show, and how often?
-3. In pgweb, find the `order-statuses` checkpoint, and the first event after it. A subscription reads events in `(transaction_id, global_position)` order ([global position](../README.md#revision-and-global-position)). Whose event is it?
-4. Turn the fault off. What happens to the order statuses?
-5. Explain why the subscription waits on Finn's event instead of skipping it, and what skipping would cost.
+1. Call `OrderStatus` for Finn's order in Swagger UI. Does it show his package and its tracking number? Compare it with his order's events in pgweb.
+2. Check your own new order's page. Does it keep updating?
+3. What does Loki show for `order-statuses`, how many times, and what does the last line say? Which alert fires?
+4. In pgweb, find Finn's event in `subscription_dead_letters`. What is the reason, and where is the `order-statuses` checkpoint compared with that event ([global position](../README.md#revision-and-global-position))?
+5. Turn the fault off. Does Finn's order status change? What would fix it?
+6. Explain why the subscription set Finn's event aside after three attempts instead of retrying it, what that costs, and what it would have cost to keep retrying.
 
 <details>
 <summary>Hint</summary>
 
-Compare the checkpoint with the event right after it. Then ask what the order status view would show without that event.
+Compare the tracking number in Finn's events with the columns of `order_status`.
 
 </details>
 
 ## The ticket
 
-> **Support:** "Order pages stopped updating. For everyone."
+> **Support:** "Finn's package left the warehouse, but his order page doesn't say so."
 
-Answer it from task 4: what stopped, on which event, and what makes it go again. Then say, for each of the four tasks, whether anything needs to change.
+Answer it from task 4: what went wrong, with which event, and what makes his page right. Then say, for each of the four tasks, whether anything needs to change.
 
 ## Ask the agent
 
@@ -138,7 +139,7 @@ For each task, ask the agent the question and check its claims:
 - *"Why did Dan's `PaymentAuthorized` come twice?"*
 - *"What happened to Eva's order?"*
 - *"Why don't orders appear?"*, while the broker is unreachable, and again after it.
-- *"Why did the order statuses stop?"*
+- *"Why doesn't Finn's order page show his package?"*
 
 Compare its answers with what you found: for each claim, did it name the span, row, message or log line behind it?
 
@@ -147,7 +148,7 @@ Compare its answers with what you found: for each claim, did it name the span, r
 Agree in your group:
 
 - for each task: whether anything needs to change, what shows it, and who waited while the shop kept its promise not to lose a message;
-- when a dead letter is the right place for a message, and when the reader should stop and wait instead;
+- when a dead letter is the right place for a message or an event, and when the reader should keep retrying instead;
 - in a system you work on: where would your messages wait if the broker were down for two minutes?
 
 ## Solution

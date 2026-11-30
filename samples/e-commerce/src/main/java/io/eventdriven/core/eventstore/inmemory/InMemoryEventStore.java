@@ -193,15 +193,23 @@ public class InMemoryEventStore implements EventStore {
                                         subscriber.progress.handled(checkpoint);
                                     });
                         } catch (RuntimeException e) {
-                            logger.error(
-                                    "Subscriber '{}' failed on {} at log position {}; it will get it again on the next append",
-                                    subscriber.name,
-                                    entry.storedEvent().eventType(),
-                                    position,
-                                    e);
-                            failed.add(subscriber);
-                            subscriber.progress.failed(new Checkpoint(0, position), e);
-                            continue;
+                            var checkpoint = new Checkpoint(0, position);
+                            if (subscriber.progress.failed(checkpoint, e)) {
+                                EventStoreObservations.deadLettered(
+                                        context,
+                                        subscriber.name,
+                                        entry.storedEvent().eventType());
+                                subscriber.progress.handled(checkpoint);
+                            } else {
+                                logger.error(
+                                        "Subscriber '{}' failed on {} at log position {}; it will get it again on the next append",
+                                        subscriber.name,
+                                        entry.storedEvent().eventType(),
+                                        position,
+                                        e);
+                                failed.add(subscriber);
+                                continue;
+                            }
                         }
                     }
 

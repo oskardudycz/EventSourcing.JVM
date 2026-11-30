@@ -1,37 +1,37 @@
 # Incident 03: the solution
 
-Words from the kit's list used here: [store subscription and checkpoint](../../README.md#store-subscription-and-checkpoint), [revision and global position](../../README.md#revision-and-global-position).
+Words from the kit's list used here: [store subscription and checkpoint](../../README.md#store-subscription-and-checkpoint), [dead letter](../../README.md#dead-letter), [our facts and their rumours](../../README.md#our-facts-and-their-rumours).
 
-The customer is Olga. Her case is the same as Finn's in [exercise 4](../../e04_delivery-guarantees/SOLUTION.md#4-finns-event-stops-the-order-statuses).
+The customer is Olga. Her case is the same as Finn's in [exercise 4](../../e04_delivery-guarantees/SOLUTION.md#4-finns-package-and-the-order-statuses).
 
 ## What happened
 
-The order pages read from a view, the order statuses, and the store subscription `order-statuses` keeps that view up to date. It reads every event in order. When it reached Olga's `OrderConfirmed`, writing to the view failed, and it fails again on every retry. The subscription doesn't skip an event it can't handle. So it keeps retrying Olga's event, and the events of every customer after her wait behind it. That is why every order page stopped updating at once.
+The warehouse sent Olga's package with a tracking number of 313 characters. The shipments module recorded it, and the orders module stored `OrderPackageSent` with it. The order page reads a view, the order statuses, and its column for the tracking number holds 255 characters. So PostgreSQL refused to write Olga's package to the view, the same way on every attempt.
 
-The order page is also where a customer pays: **Pay now** shows only when the order status offers it. So from then on, no new customer could pay. Their orders waited 5 minutes and failed with `PaymentTimedOut`. Orders already in the view show an old state, and can offer what no longer applies: Olga's completed order still offers to cancel it. The order decides from its own events, though, so a cancel of a completed order stores nothing.
+The store subscription `order-statuses` tried three times, then set the event aside as a dead letter, with the reason, and went on with the next event. So Olga's order page misses her package, while every other customer's page keeps updating.
 
 ## How you can see it
 
-- **Grafana:** on the **Purchases** dashboard, **Subscription lag** grows for `order-statuses`, and the alert **Views falling behind** fires for it. A few minutes later **HTTP errors** fires too: `OrderStatus` in the web API answers `503` with `Retry-After` while the view is behind, as in [exercise 5](../../e05_concurrency-and-consistency/SOLUTION.md#3-a-slow-view). Then **Payments failing** fires, because nobody can reach **Pay now**. Both follow from the stuck subscription; neither is a second fault.
-- **Tempo:** in the trace of Olga's checkout, `handle OrderConfirmed` repeats every few seconds, each time with an error: "The database connection was lost before the commit". Its `project OrderStatuses` span ends without an error, so the handling worked and the commit after it failed.
-- **Loki:** the same error from `order-statuses` after each retry. After three in a row: "Subscription 'order-statuses' is failed on the event at Checkpoint[transactionId=…, position=…] after 3 attempts; it keeps retrying it".
-- **pgweb:** the `order-statuses` checkpoint in `processor_checkpoints` stays at the same place. The first event after it is Olga's `OrderConfirmed`. The subscription reads events in the order of `(transaction_id, global_position)`, so that is the event it waits on. In `order_status`, Olga's order stays at version 2 and `Processing`, while `customer_order`, which another subscription keeps up to date, shows it `Completed` at version 7. The orders placed after her order was confirmed aren't in `order_status` at all.
+- **The shop and Swagger UI:** Olga's order status has no package and no tracking number. Her later events, such as `OrderCompleted`, do reach it.
+- **pgweb:** Olga's order stream has `OrderPackageSent` with the long tracking number. `subscription_dead_letters` has that event for `order-statuses`, with its position and the reason, `org.postgresql.util.PSQLException: ERROR: value too long for type character varying(255)`. The `order-statuses` checkpoint in `processor_checkpoints` is past it.
+- **Loki:** "Subscription 'order-statuses' failed; it continues from its checkpoint in … ms" twice, with the same PostgreSQL error, then "Subscription 'order-statuses' dead-lettered the event at Checkpoint[…] after 3 attempts; it goes on with the next one".
+- **Tempo:** in the trace of Olga's package, three `handle OrderPackageSent` spans with that error, the attempts of `order-statuses`. A fourth, without an error, is another subscription handling the same event.
+- **Grafana:** the alert **Dead letters** fires. **Views falling behind** doesn't: the subscription went on, so its lag stays short.
 
 ## Does anything need to change?
 
-**Yes.** The shop did what it was built to do: it stopped, and the lag, the alert and the log say where. But the order pages stay stuck until the failure stops, and so do sales, because customers pay from the order page. Someone has to find out why writing Olga's order fails and fix that. Then the subscription catches up by itself, from its checkpoint.
+**Yes.** The view has to hold what the warehouse sends, or the shipments module has to check the warehouse's data before it records it: what an outside system sends is a rumour until the module makes it its own fact. Then Olga's dead-lettered event has to be handled again. The shop can't do that yet: the dead letter only says which event and why.
 
-Why the subscription waits instead of skipping: each order status is built from the events before it, in order. If the subscription skipped Olga's event silently, her order would never show as confirmed, and nothing would tell anyone. Setting the event aside works only with a record of the skip and someone who replays it later. When it stops instead, the lag, the alert and the log show at once where it stopped.
+Why the subscription set the event aside instead of retrying it: the database refuses this write the same way every time. Retrying it forever would stop the order pages of every customer after Olga, for good. A failure that may go away, such as a lost connection or an unreachable broker, it keeps retrying. Setting an event aside works only with a record of it and someone who watches: the dead letter, the log and the alert are that record.
 
 ## Asking the agent
 
-With only the `grafana` server, the agent can read traces, metrics, logs and alerts. That shows which subscription stopped: the lag, the alert and the error all name `order-statuses`. It shows on which event too: the failed `handle OrderConfirmed` spans are in Olga's trace, and the log names the checkpoint. It doesn't show what the order pages show: the views are in the database, and the `grafana` server can't read it.
+With only the `grafana` server, the agent can read traces, metrics, logs and alerts. That shows the three failed attempts on Olga's `OrderPackageSent`, the PostgreSQL error, the dead-letter line and the **Dead letters** alert. It doesn't show the dead letter's row, Olga's events or her order status: they are in the database, and the `grafana` server can't read it.
 
-With all four servers, the agent can also read the `order-statuses` checkpoint, the events after it and the views with the `postgres` server.
+With all four servers, the agent can also read `subscription_dead_letters`, Olga's order stream and her row in `order_status` with the `postgres` server.
 
 Check its answers against these facts:
 
-- The subscription waits on Olga's `OrderConfirmed`, the first event after its checkpoint.
-- It isn't a database outage, though the error says the connection was lost: the other subscriptions keep writing to the same database, and only this subscription fails, on every attempt at this event.
-- The failed payments come from the same cause: since the stall, nobody could reach **Pay now**.
-- Skipping the event silently isn't a fix: her order would never show as confirmed in the view, and nothing would say so.
+- The order statuses didn't stop: only Olga's package is missing from hers, because her `OrderPackageSent` was set aside.
+- The cause is the warehouse's tracking number, longer than the view's column, not the database being down: the other writes to the same database work.
+- Her page is right only after the view can hold the tracking number and her event is handled again.

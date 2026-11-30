@@ -216,6 +216,12 @@ public abstract class ScenarioSpecification extends ApiE2ESpecification {
                 .orElse(null);
     }
 
+    protected List<Map<String, Object>> deadLettersOf(String subscription) {
+        return stored(
+                "select stream_id, message_type, reason from subscription_dead_letters where subscription_name = ?",
+                subscription);
+    }
+
     protected List<Map<String, Object>> stored(String sql, Object... parameters) {
         var server = TestDatabases.postgreSQL();
         try (var connection = DriverManager.getConnection(databaseUrl, server.username(), server.password());
