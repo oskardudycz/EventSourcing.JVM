@@ -27,7 +27,7 @@ Start from the symptom, as [Working on an incident](../../README.md#working-on-a
 
    > Why can't support see the payment part of this customer's purchase in one trace? The customer is `29179c4f-3199-4c7e-ad76-721b83dba80d`. Answer from evidence.
 
-3. Put both answers next to what you found. Which claims were wrong, or had nothing behind them? What could the agent answer only once it could read the stored events, the checkpoints or the broker?
+3. Put both answers next to what you found. Which claims were wrong, or had nothing behind them? Did it say when or for whom it happened, and what shows that? What could the agent answer only once it could read the stored events, the checkpoints or the broker?
 
 ## Wrap up
 

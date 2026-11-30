@@ -27,7 +27,7 @@ Start from the symptom, as [Working on an incident](../../README.md#working-on-a
 
    > Why did the order pages stop updating for everyone? One of the last customers before it happened is `6bc99d76-9846-45b1-8ed1-d133e64c4386`. Answer from evidence.
 
-3. Put both answers next to what you found. Which claims were wrong, or had nothing behind them? What could the agent answer only once it could read the stored events, the checkpoints or the broker?
+3. Put both answers next to what you found. Which claims were wrong, or had nothing behind them? Did it say when or for whom it happened, and what shows that? What could the agent answer only once it could read the stored events, the checkpoints or the broker?
 
 ## Wrap up
 
