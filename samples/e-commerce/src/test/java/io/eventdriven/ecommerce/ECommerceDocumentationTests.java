@@ -2,6 +2,8 @@ package io.eventdriven.ecommerce;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -475,6 +477,41 @@ public class ECommerceDocumentationTests {
                     .andExpect(jsonPath(
                                     "$.paths['/customers/{customerId}/orders/{orderId}/payments/{paymentId}/checkout-session'].post.tags")
                             .value("Orders"));
+        }
+
+        @Test
+        public void readingACartOrAnOrderDocumentsItsVersionAndTheWaitForANewerOne() throws Exception {
+            var cart = "$.paths['/customers/{customerId}/shopping-carts/current'].get.responses";
+            mvc.perform(get("/v3/api-docs/shopping_carts"))
+                    .andExpect(jsonPath(cart + "['200'].headers.ETag").exists())
+                    .andExpect(jsonPath(cart + "['200'].content").exists())
+                    .andExpect(jsonPath(cart + "['304']").exists());
+            var order = "$.paths['/customers/{customerId}/orders/{orderId}'].get.responses";
+            mvc.perform(get("/v3/api-docs/orders"))
+                    .andExpect(jsonPath(order + "['200'].headers.ETag").exists())
+                    .andExpect(jsonPath(order + "['200'].content").exists())
+                    .andExpect(jsonPath(order + "['304']").exists())
+                    .andExpect(jsonPath(order + "['404']").exists())
+                    .andExpect(jsonPath(order + "['503'].headers.Retry-After").exists());
+        }
+
+        @Test
+        public void changingACartDocumentsTheNewVersionAndTheAnswersToAMissingOrOldOne() throws Exception {
+            var items = "$.paths['/customers/{customerId}/shopping-carts/current/product-items']";
+            var checkout = "$.paths['/customers/{customerId}/shopping-carts/current/checkout'].post.responses";
+            mvc.perform(get("/v3/api-docs/shopping_carts"))
+                    .andExpect(jsonPath(items + ".post.responses['200'].headers.ETag")
+                            .exists())
+                    .andExpect(jsonPath(items + ".delete.responses['200'].headers.ETag")
+                            .exists())
+                    .andExpect(jsonPath(items + ".delete.responses['412']").exists())
+                    .andExpect(jsonPath(items + ".delete.responses['428']").exists())
+                    .andExpect(jsonPath(checkout + "['202'].headers.Location").exists())
+                    .andExpect(jsonPath(checkout + "['409'].headers.ETag").exists())
+                    .andExpect(jsonPath(checkout + "['412']").exists())
+                    .andExpect(jsonPath(checkout + "['428']").exists())
+                    .andExpect(jsonPath("$.paths..parameters[?(@.name == 'If-Match')].required")
+                            .value(everyItem(is(true))));
         }
 
         @Test

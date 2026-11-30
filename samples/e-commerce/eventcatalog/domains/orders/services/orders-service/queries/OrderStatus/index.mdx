@@ -16,6 +16,9 @@ operation:
   path: '/customers/{customerId}/orders/{orderId}'
   statusCodes:
     - '200'
+    - '304'
+    - '404'
+    - '503'
 owners:
   - orders
 sidebar:

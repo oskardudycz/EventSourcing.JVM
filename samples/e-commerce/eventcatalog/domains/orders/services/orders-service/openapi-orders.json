@@ -198,7 +198,55 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "The order's status.",
+            "headers": {
+              "ETag": {
+                "description": "The order's version, such as W/\"2\"",
+                "style": "simple",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderStatus"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "No version newer than the one in If-None-Match arrived within a second.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The customer has no such order.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderStatus"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The order is stored, but its status isn't there yet after waiting a second. Ask again after Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before asking again",
+                "style": "simple",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {

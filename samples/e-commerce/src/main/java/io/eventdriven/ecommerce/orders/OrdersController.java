@@ -14,6 +14,7 @@ import io.eventdriven.ecommerce.orders.getorderstatus.OrderStatuses;
 import io.eventdriven.ecommerce.payments.Payment;
 import io.eventdriven.ecommerce.payments.PaymentFacade;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.Duration;
@@ -62,7 +63,27 @@ public class OrdersController {
     }
 
     @GetMapping("/{orderId}")
-    @Operation(operationId = "OrderStatus")
+    @Operation(
+            operationId = "OrderStatus",
+            responses = {
+                @ApiResponse(
+                        responseCode = "200",
+                        description = "The order's status.",
+                        headers =
+                                @Header(name = HttpHeaders.ETAG, description = "The order's version, such as W/\"2\"")),
+                @ApiResponse(
+                        responseCode = "304",
+                        description = "No version newer than the one in If-None-Match arrived within a second."),
+                @ApiResponse(responseCode = "404", description = "The customer has no such order."),
+                @ApiResponse(
+                        responseCode = "503",
+                        description =
+                                "The order is stored, but its status isn't there yet after waiting a second. Ask again after Retry-After.",
+                        headers =
+                                @Header(
+                                        name = HttpHeaders.RETRY_AFTER,
+                                        description = "Seconds to wait before asking again"))
+            })
     public ResponseEntity<OrderStatus> status(
             @PathVariable UUID customerId,
             @PathVariable String orderId,
