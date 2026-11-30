@@ -1058,7 +1058,9 @@ The generated pages describe each module on its own: its endpoints and its messa
 - *anti-corruption layer* (ACL): the downstream context translates the upstream model into its own, so the upstream model doesn't leak in. Here that's `OrderSaga` for the orders module, and `PaymentGateway` and `FulfillmentService` for the outside systems;
 - *customer and supplier*: two teams where the downstream team's needs go into the upstream team's plans. Here the orders team is the customer of the payments and shipments teams.
 
-EventCatalog draws the map itself, as its *system context map*. Each context has a system page, such as [orders-system](./eventcatalog/domains/orders/systems/orders-system/index.mdx), and so does each [outside system](./eventcatalog/systems/). A system page names its service, its `relationships`, with the pattern as the label, and the `actors` that use it. The [E-Commerce domain](./eventcatalog/domains/e-commerce/index.mdx) page explains each relationship.
+EventCatalog has no context map view of its own, so the map is a [diagram page](./eventcatalog/diagrams/context-map/index.mdx) in Mermaid, which the [E-Commerce domain](./eventcatalog/domains/e-commerce/index.mdx) lists under its diagrams. It shows the four contexts and the two outside systems. Each arrow goes from the upstream context to the downstream one, and its label names the pattern on each side. The domain page explains each relationship.
+
+EventCatalog's *system context diagram* is a different view: it draws the contexts as systems, with the customer who uses them, in the way of a C4 system context diagram. Each context has a system page for it, such as [orders-system](./eventcatalog/domains/orders/systems/orders-system/index.mdx), and so does each [outside system](./eventcatalog/systems/). A system page names its service, its `relationships` and the `actors` that use it.
 
 ![The context map in EventCatalog](./assets/howto/16-eventcatalog-context-map.png)
 

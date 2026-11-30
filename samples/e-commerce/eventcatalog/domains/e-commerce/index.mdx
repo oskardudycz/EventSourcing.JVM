@@ -8,13 +8,15 @@ domains:
   - id: orders
   - id: payments
   - id: shipments
+diagrams:
+  - id: context-map
 ---
 
 ## Context map
 
 Each subdomain is a bounded context: one module, with its own model and its own events. The four modules run in one Spring Boot application, a modular monolith, and share the [event store](/docs/containers/event-store/1.0.0) and the [projections database](/docs/containers/projections/1.0.0). Each module writes only its own streams and views. The contexts talk only through messages: commands that ask another context to do something, and external events that tell the others what happened. Each context keeps its internal events to itself.
 
-The [system context map](/visualiser/system-context-map) draws the contexts as systems, with the customer and the two outside systems. It follows the notation of [DDD-Crew's context mapping](https://github.com/ddd-crew/context-mapping): each arrow goes from the upstream context to the downstream one, and its label names the team relationship and the pattern on each side. Upstream means that its changes affect the downstream, and not the other way round.
+The [context map](/diagrams/context-map/1.0.0) draws the contexts and the two outside systems, in the notation of [DDD-Crew's context mapping](https://github.com/ddd-crew/context-mapping): each arrow goes from the upstream context to the downstream one, and its label names the team relationship and the pattern on each side. Upstream means that its changes affect the downstream, and not the other way round. The [system context diagram](/visualiser/system-context-map) draws the same contexts as systems, with the customer who uses them.
 
 - **Shopping carts → Orders: upstream/downstream.** Shopping carts doesn't know Orders. It offers an *open host service* with a *published language*: its external events, documented in its AsyncAPI document, for anyone to read. Orders reads `ShoppingCartCheckedOut`.
 - **Payments → Orders and Shipments → Orders: supplier → customer.** Payments and Shipments don't know Orders either: they take a `referenceId`, not an order. Each offers an open host service with a published language: its commands, such as `AuthorizePayment` or `ReserveStock`, and its external events, such as `PaymentAuthorized` or `PackageWasSent`. Each module has its own team, and the orders team is their customer: what a purchase needs goes into the planning of the payments and shipments teams.
