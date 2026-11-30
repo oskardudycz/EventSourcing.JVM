@@ -1,6 +1,6 @@
 # Incident 05: the solution
 
-The customer is Quinn. The case is the refused charge of [exercise 7](../e07_compensation-and-deadlines/SOLUTION.md#2-the-provider-refuses-the-charge).
+The customer is Quinn. The case is the refused charge of [exercise 7](../../e07_compensation-and-deadlines/SOLUTION.md#2-the-provider-refuses-the-charge).
 
 ## What happened
 

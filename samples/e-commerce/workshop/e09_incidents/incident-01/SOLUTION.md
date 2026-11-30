@@ -1,8 +1,8 @@
 # Incident 01: the solution
 
-Words from the kit's list used here: [correlation id and causation id](../README.md#correlation-id-and-causation-id), [trace context](../README.md#trace-context).
+Words from the kit's list used here: [correlation id and causation id](../../README.md#correlation-id-and-causation-id), [trace context](../../README.md#trace-context).
 
-The customer is Mia. Her case is the same as Ben's in [exercise 2](../e02_observability/SOLUTION.md#3-bens-broken-trace).
+The customer is Mia. Her case is the same as Ben's in [exercise 2](../../e02_observability/SOLUTION.md#3-bens-broken-trace).
 
 ## What happened
 
