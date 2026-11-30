@@ -25,13 +25,13 @@ Check the exercise `$ARGUMENTS` in `workshop/` against a running workshop. The f
    ```
 
    `AGENTS=claude` or `AGENTS=codex` runs one of them; `SERVERS="grafana"` limits the MCP servers, as an incident asks for one server.
-4. List each agent's calls and its answer:
+4. List each agent's calls and its answer, then the facts from the exercise's `SOLUTION.md` to check them against:
 
    ```shell
-   node .agents/check-exercise/steps.ts build/agent-checks/<run name>.q*.jsonl
+   node .agents/check-exercise/steps.ts build/agent-checks/<run name>.q*.jsonl --exercise <exercise folder>
    ```
 
-   Check every claim in each answer yourself against the running workshop: with `docker exec workshop-check-postgres-1 psql -U postgres`, the Tempo API at `localhost:3000/api/datasources/proxy/uid/tempo/api/search`, the Kafbat API at `localhost:8090/api/clusters/e-commerce/topics/<topic>/messages/v2`, the RabbitMQ management API and Loki, and against the facts the exercise's `SOLUTION.md` says to check the answer against. A claim with no call behind it was made up or taken from the code.
+   Check every claim in each answer yourself against the running workshop: with `docker exec workshop-check-postgres-1 psql -U postgres`, the Tempo API at `localhost:3000/api/datasources/proxy/uid/tempo/api/search`, the Kafbat API at `localhost:8090/api/clusters/e-commerce/topics/<topic>/messages/v2`, the RabbitMQ management API and Loki, and tick off each fact under "Check its answer against these facts". A claim with no call behind it was made up or taken from the code.
 5. Play an attendee, when the exercise is new or its tasks changed:
 
    ```shell
@@ -39,9 +39,9 @@ Check the exercise `$ARGUMENTS` in `workshop/` against a running workshop. The f
    node .agents/check-exercise/steps.ts build/agent-checks/<exercise>.<broker>.attendee.jsonl
    ```
 
-   It can take up to 40 minutes. Check every change it suggests against the code and the running shop before taking it: an attendee without a browser misses what the UI shows.
-6. Report, per question and per agent: right, wrong or made up, with the evidence. Then fix the docs:
-   - a wrong answer from either agent becomes a "Check its answer against this fact" line in the exercise's `SOLUTION.md`;
+   It takes about 10 minutes and stops at $5; each question to Claude Code stops at $2. Check every change it suggests against the code and the running shop before taking it: an attendee without a browser misses what the UI shows.
+6. Report, per question and per agent: right, wrong or made up, with the evidence. Then fix the docs. A session started in this folder can't read `SOLUTION.md`, as `.claude/settings.json` denies it so attendees' agents can't spoil the exercises: list the `SOLUTION.md` fixes in the report, to make from a session started at the repository root.
+   - a wrong answer from either agent becomes one more fact, on its own line, under "Check its answer against these facts" in the exercise's `SOLUTION.md`, with the call that shows it;
    - a question the agents can't answer becomes a fix in the exercise's README or in the sample's `AGENTS.md`;
    - a change the attendee suggests goes into the README once it is checked.
 7. Clean up: `docker compose --profile all --profile workshop down -v` with the same `COMPOSE_PROJECT_NAME`, and remove `build/agent-checks` once the findings are in the docs.

@@ -38,6 +38,8 @@ In a dev container, the repository root is mounted at `/workspaces/EventSourcing
 
 The same limit holds for `samples/e-commerce`: its Kafka tests find the Compose Kafka the same way, and its `bootRun` starts that Kafka by default. Stop it before you run those tests in a dev container.
 
+`samples/e-commerce/.claude/settings.json` stops Claude Code from reading the workshop's `SOLUTION.md` files and `Scenarios.java` in a session started in `samples/e-commerce`, so an attendee's agent can't spoil the exercises. To change those files, start the session at the repository root.
+
 ### Everyday commands
 
 From a sample or workshop folder:

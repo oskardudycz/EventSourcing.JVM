@@ -105,19 +105,31 @@ For the four tasks: Dan's copy, Eva's dead letter and the outage need no change 
 
 **Why Dan's `PaymentAuthorized` came twice.** The `grafana` server shows the `payments-external` error in Loki. The `postgres` server shows that subscription's checkpoint. On Kafka, the `kafbat` server shows the two messages with one `messageId`. On RabbitMQ, the `grafana` server shows two spans that took the same message from the queue.
 
-Check its answer against this fact: both forward spans succeeded. The failure came after them, when the transaction was committed, and the `handle PaymentAuthorized` span around the first one shows it.
+Check its answer against these facts:
+
+- Both forward spans succeeded.
+- The failure came after them, when the transaction was committed. The `handle PaymentAuthorized` span around the first forward span shows it.
 
 **What happened to Eva's order.** On Kafka, the `kafbat` server reads the dead letter on `shipments-requests-dlt`, with the error message in its header. On RabbitMQ, the `rabbitmq` server reads it from `shipments-requests-dlq`, where only `x-death` says it was rejected, not why.
 
-Check its answer against this fact: the servers can't send anything. You send the message again in Springwolf UI, after the fault is off.
+Check its answer against these facts:
+
+- The servers can't send anything, so the agent can't send the message again.
+- You send it again in Springwolf UI, after the fault is off.
 
 **Why orders don't appear during the outage.** The `postgres` server shows the subscriptions' checkpoints against the highest `global_position` in `messages`, twice, a minute apart. The `grafana` server shows the lag and the errors. After the outage, the `kafbat` server shows the consumer lag, and the `rabbitmq` server the queue depths.
 
-Check its answer against this fact: no event was lost. The newest events in `messages` kept growing while the checkpoints stood still, so the events were stored and waited.
+Check its answer against these facts:
+
+- No event was lost.
+- The highest `global_position` in `messages` kept growing while the checkpoints in `processor_checkpoints` stood still, so the events were stored and waited.
 
 **Why Finn's order page doesn't show his package.** The `grafana` server shows the `order-statuses` errors and the dead-letter line in Loki, and the **Dead letters** alert. The `postgres` server reads `subscription_dead_letters`, Finn's order stream and his row in `order_status`.
 
-Check its answer against these facts: the order statuses didn't stop, only Finn's package is missing from his. Turning the fault off doesn't fix his page: his event has to be handled again once the view can store it.
+Check its answer against these facts:
+
+- The order statuses didn't stop: only Finn's package is missing from his row in `order_status`.
+- Turning the fault off doesn't fix his page. His event is in `subscription_dead_letters`, and it has to be handled again once the view can store it.
 
 [loki-failed]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22query%22%3A%22%7Bservice_name%3D%5C%22e-commerce%5C%22%7D%20%7C%3D%20%5C%22failed%5C%22%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
 [loki]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22query%22%3A%22%7Bservice_name%3D%5C%22e-commerce%5C%22%7D%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D

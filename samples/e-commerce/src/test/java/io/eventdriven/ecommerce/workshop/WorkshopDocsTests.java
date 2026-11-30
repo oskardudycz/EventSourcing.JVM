@@ -149,6 +149,26 @@ public class WorkshopDocsTests {
     }
 
     @Test
+    public void everySolutionListsOneFactPerLineToCheckTheAgentsAnswersAgainst() throws IOException {
+        var solutions = new java.util.ArrayList<>(exerciseFiles("SOLUTION.md"));
+        solutions.addAll(incidentFiles("SOLUTION.md"));
+
+        for (var solution : solutions) {
+            var askingTheAgent = section(Files.readString(solution), "## Asking the agent");
+            var checks = Pattern.compile("Check its answers? against")
+                    .matcher(askingTheAgent)
+                    .results()
+                    .count();
+            var listedChecks = Pattern.compile("Check its answers? against these facts:\n\n- ")
+                    .matcher(askingTheAgent)
+                    .results()
+                    .count();
+
+            assertThat(checks).as(solution.toString()).isPositive().isEqualTo(listedChecks);
+        }
+    }
+
+    @Test
     public void theKitsReadmeDefinesTheWordsTheExercisesUse() throws IOException {
         var readme = kit.resolve("README.md");
 

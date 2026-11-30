@@ -84,15 +84,25 @@ The released hold is Kim's. The warehouse never decided on the package, the prov
 
 **Why each canceled order was canceled.** The `postgres` server shows `OrderShipmentFailed`, and `OrderCanceled` with its `paymentStatus` and `shipmentStatus`. The `grafana` server shows the `CancelPayment` and `ReleaseStock` spans.
 
-Check its answer against this fact: the order decided to cancel and what to release. The saga only turned `OrderCanceled` into commands.
+Check its answer against these facts:
+
+- The order decided to cancel, and what to release: `OrderCanceled` carries `paymentStatus` and `shipmentStatus`.
+- The saga only turned `OrderCanceled` into the commands, `CancelPayment` and `ReleaseStock`.
 
 **Why Jan's and Jo's orders aren't completed.** The `postgres` server shows the reason in `PaymentCaptureFailed` and the deadline in `OrderPaymentFailed`'s `dueAt`. The `grafana` server shows the **Capture failed** alert.
 
-Check its answer against this fact: nobody was charged, so nobody was refunded. The provider refused the charge.
+Check its answer against these facts:
+
+- The provider refused the charge: the reason is in `PaymentCaptureFailed`.
+- Nobody was charged, so nobody was refunded.
 
 **Why Kim's order was canceled.** The `postgres` server shows `captureBefore` in the payment stream and the reason in `OrderCanceled`. The `grafana` server shows the `handle ExpirePaymentAuthorization` span.
 
-Check its answer against this fact: the provider didn't refuse anything. The hold expired because nobody decided on the package. The order calls it `PaymentFailed`; only the payment stream's `PaymentAuthorizationExpired` says why.
+Check its answer against these facts:
+
+- The provider didn't refuse anything.
+- The hold expired because nobody decided on the package before `captureBefore`.
+- The order calls it `PaymentFailed`. Only the payment stream's `PaymentAuthorizationExpired` says why.
 
 [tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
 [kim]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%7B%20span.eventdriven.stream.name%20%3D%20%5C%22Payment-9029ded1-e860-4ddc-8282-8781e931659e-1%5C%22%20%26%26%20span.eventdriven.command.type%20%3D%20%5C%22ExpirePaymentAuthorization%5C%22%20%7D%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
