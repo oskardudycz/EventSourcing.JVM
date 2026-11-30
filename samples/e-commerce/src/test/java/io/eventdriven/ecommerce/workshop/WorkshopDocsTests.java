@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 
 public class WorkshopDocsTests {
     private static final Path kit = Path.of("workshop");
-    private static final Path incidents = kit.resolve("e09_incidents");
+    private static final Path incidents = kit.resolve("e10_incidents");
     private static final Pattern relativeLink = Pattern.compile("\\]\\((\\.{1,2}/[^)#\\s]*)(#[^)]*)?\\)");
     private static final Pattern lineAnchor = Pattern.compile("#L(\\d+)(-L(\\d+))?");
     private static final List<String> agentCalls = List.of(
@@ -35,6 +35,7 @@ public class WorkshopDocsTests {
             Map.entry("trace-context", List.of("trace context")),
             Map.entry("outbox-pattern", List.of("outbox")),
             Map.entry("store-subscription-and-checkpoint", List.of("store subscription")),
+            Map.entry("channel-queue-and-routing-key", List.of("routing key")),
             Map.entry("retry-policy", List.of("retry policy")),
             Map.entry("dead-letter", List.of("dead letter", "dead-letter")),
             Map.entry("our-facts-and-their-rumours", List.of("rumour")),
@@ -73,7 +74,7 @@ public class WorkshopDocsTests {
     public void theIncidentsAreExerciseNineAndItsReadmeListsEachOfThem() throws IOException {
         var readme = Files.readString(incidents.resolve("README.md"));
 
-        assertThat(readme).startsWith("# Exercise 9: Incidents");
+        assertThat(readme).startsWith("# Exercise 10: Incidents");
         assertThat(foldersOf(incidents))
                 .hasSize(6)
                 .allSatisfy(incident -> assertThat(readme).contains("(./%s/)".formatted(incident.getFileName())));

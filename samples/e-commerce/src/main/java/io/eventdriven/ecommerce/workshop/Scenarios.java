@@ -86,6 +86,7 @@ public final class Scenarios {
     private static List<Scenario> scenarios(FaultTimings timings) {
         return List.of(
                 new Scenario("tools", List.of(), List.of()),
+                new Scenario("integration", List.of(), List.of()),
                 new Scenario(
                         "observability",
                         List.of(ben),
