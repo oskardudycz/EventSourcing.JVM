@@ -25,7 +25,7 @@ Read more: [Saga and Process Manager - distributed processes in practice](https:
 
 **What you find**
 
-- After the package is sent, the provider refuses to take the money. The payment records `PaymentCaptureFailed`, with the reason, and then `PaymentFailed`. The order records `OrderPaymentFailed`, with a deadline to pay again in `dueAt`. The order page offers **Retry payment**, and the alert **Capture failed** fires at once.
+- After the package is sent, the provider refuses to take the money. The payment records `PaymentCaptureFailed`, with the reason, and tells the order with `PaymentFailed` on `payments-responses`, a message it sends but doesn't store. The order records `OrderPaymentFailed`, with a deadline to pay again in `dueAt`. The order page offers **Retry payment**, and the alert **Capture failed** fires at once.
 - Jan pays again. The new payment is authorized and captured, and his order completes.
 - Jo doesn't. When `dueAt` passes, the unpaid orders worker closes the order with `OrderClosedUnpaid`, and the alert **Money lost** fires.
 
@@ -45,7 +45,7 @@ Read more: [No, it can never happen!](https://event-driven.io/en/no_it_can_never
 
 - Nobody decides on Kim's package. When `captureBefore` passes, the authorization expiry worker sends `ExpirePaymentAuthorization`. The payment records `PaymentAuthorizationExpired`, the order is canceled, and the products are released. **Money lost** fires too: the hold on the money ran out before the shop could charge it.
 - The span `handle ExpirePaymentAuthorization` continues the payment's trace, not a new one. A command from outside the shop takes over the ids of the stream it changes, as exercise 2 showed.
-- `OrderCanceled` says why, and where the payment and the shipment stood, in `paymentStatus` and `shipmentStatus`.
+- `OrderCanceled` says `reason` `PaymentFailed`, `paymentStatus` `NotAuthorized` and `shipmentStatus` `Reserved`, after an `OrderPaymentFailed`. For the order, an expired hold is a failed payment like any other: the payments module tells it with one `PaymentFailed`, which carries no reason, whether the customer didn't pay in time, the hold ran out, or the charge was refused. The order reacts the same way to all three, so it doesn't need to know which. Only the payment stream says what happened: `PaymentAuthorizationExpired`.
 
 **Why**
 
@@ -64,7 +64,9 @@ In the code: the worker is [AuthorizationExpiryWorker.java](../../src/main/java/
 
 **Why**
 
-The payment checks both things before it expires an authorization: that it is still authorized, and that `captureBefore` has passed. So a wake-up that comes twice, or too early, changes nothing, and the workers' commands are idempotent too.
+The payment checks both things before it expires an authorization: that it is still authorized, and that the command's `expiredAt` isn't before `captureBefore`. So a wake-up that comes twice, or too early, changes nothing, and the workers' commands are idempotent too.
+
+The payment takes the time from the command, not from its own clock: the worker puts in `expiredAt` the time it woke up. So a command that claims a later `expiredAt` would expire the hold early. The check trusts whoever sends the command, and only the payments module's own worker sends it, on its own channel `payments-internal`.
 
 Nothing needs to change.
 
@@ -88,4 +90,4 @@ Check its answer against this fact: nobody was charged, so nobody was refunded. 
 
 **Why Kim's order was canceled.** The `postgres` server shows `captureBefore` in the payment stream and the reason in `OrderCanceled`. The `grafana` server shows the `handle ExpirePaymentAuthorization` span.
 
-Check its answer against this fact: the payment didn't fail. The hold expired because nobody decided on the package.
+Check its answer against this fact: the provider didn't refuse anything. The hold expired because nobody decided on the package. The order calls it `PaymentFailed`; only the payment stream's `PaymentAuthorizationExpired` says why.
