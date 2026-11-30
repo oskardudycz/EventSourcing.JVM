@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(/workshop/**/SOLUTION.md)",
+      "Read(/src/main/java/io/eventdriven/ecommerce/workshop/Scenarios.java)"
+    ]
+  }
+}

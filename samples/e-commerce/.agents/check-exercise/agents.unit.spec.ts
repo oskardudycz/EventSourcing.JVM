@@ -4,6 +4,7 @@ import {
   attendeePrompt,
   claudeArgs,
   codexArgs,
+  factsToCheckOf,
   firstId,
   mcpConfigFor,
   questionsOf,
@@ -29,6 +30,46 @@ Compare its answers with what you found.
 
 > Not a question for the agent.
 `;
+
+const solution = `# Exercise 9: Something
+
+## 1. A task
+
+Not for the agent.
+
+## Asking the agent
+
+**Which events stayed inside.** The \`postgres\` server reads the stream.
+
+Check its answer against these facts:
+
+- Three events stayed inside.
+- Two were published.
+
+[tempo]: http://localhost:3000/explore?panes=%7B%7D
+
+## Wrap up
+`;
+
+describe('facts to check the answers against', () => {
+  it('reads the "Asking the agent" section of the solution, without its link definitions', () => {
+    assert.equal(
+      factsToCheckOf(solution),
+      `## Asking the agent
+
+**Which events stayed inside.** The \`postgres\` server reads the stream.
+
+Check its answer against these facts:
+
+- Three events stayed inside.
+- Two were published.`,
+    );
+  });
+
+  it('is empty for a solution without the section', () => {
+    assert.equal(factsToCheckOf('# Exercise 9\n\n## 1. A task\n'), '');
+  });
+});
 
 describe('questions of an exercise', () => {
   it('reads each block quote of the "Ask the agent" section as one question, word for word', () => {
@@ -59,10 +100,10 @@ describe('agent configs', () => {
     });
   });
 
-  it('runs Claude Code with only the project settings, the given MCP config and its servers allowed', () => {
+  it('runs Claude Code with only the project settings, the given MCP config and its servers allowed, and stops it at $2 a question', () => {
     assert.deepEqual(claudeArgs('Why?', 'run.mcp.json', ['grafana']), [
       '-p', 'Why?', '--setting-sources', 'project', '--mcp-config', 'run.mcp.json', '--strict-mcp-config',
-      '--output-format', 'stream-json', '--verbose', '--allowedTools', 'mcp__grafana', 'Read', 'Grep', 'Glob',
+      '--output-format', 'stream-json', '--verbose', '--max-budget-usd', '2', '--allowedTools', 'mcp__grafana', 'Read', 'Grep', 'Glob',
     ]);
   });
 
@@ -104,7 +145,7 @@ describe('steps of a run', () => {
         message: { content: [{ type: 'tool_result', is_error: true, content: 'relation does not exist' }] },
       }),
       'not json',
-      JSON.stringify({ type: 'result', result: 'Two events.', num_turns: 3, duration_ms: 1200 }),
+      JSON.stringify({ type: 'result', result: 'Two events.', num_turns: 3, duration_ms: 1200, total_cost_usd: 0.42 }),
     ].join('\n');
 
     assert.deepEqual(stepsOf(run), {
@@ -113,6 +154,7 @@ describe('steps of a run', () => {
       answer: 'Two events.',
       turns: 3,
       durationMs: 1200,
+      costUsd: 0.42,
     });
     assert.equal(firstId(run, 'session_id'), 'session-1');
   });
