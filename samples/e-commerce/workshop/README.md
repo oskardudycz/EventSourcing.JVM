@@ -147,7 +147,7 @@ Most tasks start from one purchase. These steps take you from the order page to 
 
 ### The ids
 
-Open the order page: **Orders**, then the order. Click **Order #1** under the title: it opens the order's ids, each with a **Copy** button.
+Open the order page: **Orders** in the top bar, then the order; a checkout takes you there too. Under the **Order status** title, next to **Order #1**, click **Show ids**. It opens the order's ids, each with a **Copy** button; **Hide ids** closes them. Right after a checkout, while the page says "Your order is being placed", it shows the order and the customer only; once the order status shows, the payment is there too.
 
 ![The order page with its ids open](../assets/howto/20-order-ids.png)
 

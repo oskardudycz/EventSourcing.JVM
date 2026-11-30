@@ -124,7 +124,7 @@ public class Customer {
     }
 
     public TestStep opensTheIdsOfTheOrder() {
-        return shop.inBrowser(page -> page.getByText("Order #1").click());
+        return shop.inBrowser(page -> page.getByText("Show ids").click());
     }
 
     public TestStep copies(String id) {

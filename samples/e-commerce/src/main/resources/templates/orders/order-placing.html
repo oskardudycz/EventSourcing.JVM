@@ -7,7 +7,7 @@
   <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
   <title>Order status · Demo Shop</title>
   <link rel="stylesheet" th:href="@{/css/shop.css}">
-  <meta name="htmx-config" content='{"morphIgnore":["data-htmx-powered","open"]}'>
+  <meta name="htmx-config" content='{"morphIgnore":["data-htmx-powered","open","data-copied"]}'>
 </head>
 <body>
 <header th:replace="~{shop/fragments :: header(${customerId}, 'orders')}"></header>

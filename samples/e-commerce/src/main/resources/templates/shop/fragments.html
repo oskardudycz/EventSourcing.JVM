@@ -5,26 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title th:text="${title} + ' · Demo Shop'">Demo Shop</title>
   <link rel="stylesheet" th:href="@{/css/shop.css}">
-  <meta name="htmx-config" content='{"morphIgnore":["data-htmx-powered","open"]}'>
+  <meta name="htmx-config" content='{"morphIgnore":["data-htmx-powered","open","data-copied"]}'>
   <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
 </head>
 <body>
 <details th:fragment="ids(orderNumber, customerId, orderId, paymentId)" class="ids">
-  <summary class="muted" th:text="'Order #' + ${orderNumber}">Order</summary>
+  <summary>
+    <span class="muted" th:text="'Order #' + ${orderNumber}">Order</span>
+    <span class="ids-toggle"><span class="show">Show ids</span><span class="hide">Hide ids</span></span>
+  </summary>
   <dl>
     <dt>Order</dt>
-    <dd><code th:text="${orderId}">order id</code>
-      <button type="button" class="copy" aria-label="Copy the order id" th:attr="data-copy=${orderId}"
-              onclick="navigator.clipboard.writeText(this.dataset.copy)">Copy</button></dd>
+    <dd><code th:text="${orderId}">order id</code></dd>
+    <dd><button type="button" class="copy" aria-label="Copy the order id" th:attr="data-copy=${orderId}"
+                onclick="navigator.clipboard.writeText(this.dataset.copy).then(() => { this.setAttribute('data-copied', ''); setTimeout(() => this.removeAttribute('data-copied'), 1500); })"><span>Copy</span></button></dd>
     <dt>Customer</dt>
-    <dd><code th:text="${customerId}">customer id</code>
-      <button type="button" class="copy" aria-label="Copy the customer id" th:attr="data-copy=${customerId}"
-              onclick="navigator.clipboard.writeText(this.dataset.copy)">Copy</button></dd>
+    <dd><code th:text="${customerId}">customer id</code></dd>
+    <dd><button type="button" class="copy" aria-label="Copy the customer id" th:attr="data-copy=${customerId}"
+                onclick="navigator.clipboard.writeText(this.dataset.copy).then(() => { this.setAttribute('data-copied', ''); setTimeout(() => this.removeAttribute('data-copied'), 1500); })"><span>Copy</span></button></dd>
     <th:block th:if="${paymentId}">
       <dt>Payment</dt>
-      <dd><code th:text="${paymentId}">payment id</code>
-        <button type="button" class="copy" aria-label="Copy the payment id" th:attr="data-copy=${paymentId}"
-                onclick="navigator.clipboard.writeText(this.dataset.copy)">Copy</button></dd>
+      <dd><code th:text="${paymentId}">payment id</code></dd>
+      <dd><button type="button" class="copy" aria-label="Copy the payment id" th:attr="data-copy=${paymentId}"
+                onclick="navigator.clipboard.writeText(this.dataset.copy).then(() => { this.setAttribute('data-copied', ''); setTimeout(() => this.removeAttribute('data-copied'), 1500); })"><span>Copy</span></button></dd>
     </th:block>
   </dl>
 </details>
