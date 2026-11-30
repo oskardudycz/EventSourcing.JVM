@@ -63,9 +63,9 @@ public class WorkshopDocsTests {
 
         assertThat(folders)
                 .isNotEmpty()
-                .allSatisfy(exercise -> assertThat(
-                                List.of(exercise.resolve("README.md"), exercise.resolve("SOLUTION.md")))
-                        .allSatisfy(file -> assertThat(file).exists()));
+                .allSatisfy(
+                        exercise -> assertThat(List.of(exercise.resolve("README.md"), exercise.resolve("SOLUTION.md")))
+                                .allSatisfy(file -> assertThat(file).exists()));
     }
 
     @Test
