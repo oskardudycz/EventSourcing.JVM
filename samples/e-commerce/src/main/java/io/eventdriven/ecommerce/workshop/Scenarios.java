@@ -20,7 +20,6 @@ import io.eventdriven.core.messaging.faults.MessageFaults.FailEveryPublish;
 import io.eventdriven.core.messaging.faults.MessageFaults.MessageMatch;
 import io.eventdriven.core.messaging.faults.MessageFaults.RemoveTraceContext;
 import io.eventdriven.core.messaging.faults.MessageFaults.SlowHandling;
-import io.eventdriven.ecommerce.orders.OrderEvent.OrderPaymentCaptured;
 import io.eventdriven.ecommerce.payments.PaymentEvent;
 import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent;
 import io.eventdriven.ecommerce.payments.sandbox.SandboxPaymentGateway;
@@ -29,6 +28,7 @@ import io.eventdriven.ecommerce.shipments.external.ShipmentExternalEvent.StockRe
 import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
 import io.eventdriven.ecommerce.workshop.Scenario.AtThePaymentProvider;
 import io.eventdriven.ecommerce.workshop.Scenario.AtTheWarehouse;
+import io.eventdriven.ecommerce.workshop.Scenario.InTheDatabase;
 import io.eventdriven.ecommerce.workshop.Scenario.InTheStore;
 import io.eventdriven.ecommerce.workshop.Scenario.NamedCustomer;
 import io.eventdriven.ecommerce.workshop.Scenario.OnTheBus;
@@ -169,11 +169,12 @@ public final class Scenarios {
                         "incident-06",
                         List.of(lea),
                         List.of(new ScenarioFault(
-                                "lea-capture-fails-once",
-                                "The transaction of every subscription that handles Lea's capture fails once",
+                                "lea-capture-commit-fails-once",
+                                "Committing Lea's captured payment to her order status fails once",
                                 AlwaysOn,
-                                new InTheStore(new FailOnceAfterHandling(
-                                        EventMatch.inEverySubscription(OrderPaymentCaptured.class, idOf(lea))))))));
+                                new InTheDatabase(
+                                        idOf(lea),
+                                        DatabaseFaults.Fault.CommitOfTheCapturedPaymentInTheOrderStatusFailsOnce)))));
     }
 
     private Scenarios() {}
