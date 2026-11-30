@@ -51,7 +51,7 @@ Each exercise has the same parts:
 
 ### Working on an incident
 
-An incident has only a ticket: a symptom, a customer and a question, with no tasks and no hints. Work from the symptom inward. Find the customer's purchase in the traces, narrow it down with what the spans carry, and look at the stored events and the broker where the traces stop. Set the time range in Grafana to include the moment the README names; if you start later, the default range shows nothing. Compare it with another customer's purchase from the same time, so you know what a normal one looks like. Before you answer, check whether it's this customer only or others too, and which alerts fire and whether they follow from the same cause. Your own requests to a customer's pages show up in the traces and logs under that customer, for you and for the agent, so don't count them as evidence. [When Logs and metrics are not enough](https://event-driven.io/en/when-logs-and-metrics-arent-enough/) walks through the same steps for a call at 2 a.m.
+An incident has only a ticket: a symptom, a customer and a question, with no tasks and no hints. Work from the symptom inward. Find the customer's purchase in the traces, narrow it down with what the spans carry, and look at the stored events, the logs and the broker where the traces stop. A failure the shop records as an event, such as a refused payment, leaves the spans green; its error shows only in the logs. Set the time range in Grafana to include the moment the README names; if you start later, the default range shows nothing. Compare it with another customer's purchase from the same time, so you know what a normal one looks like. Before you answer, check whether it's this customer only or others too, and which alerts fire and whether they follow from the same cause. Your own requests to a customer's pages show up in the traces and logs under that customer, for you and for the agent, so don't count them as evidence. [When Logs and metrics are not enough](https://event-driven.io/en/when-logs-and-metrics-arent-enough/) walks through the same steps for a call at 2 a.m.
 
 ## What you need
 
@@ -99,7 +99,7 @@ The first start pulls the images, which takes a few minutes. [HOWTO.md](../HOWTO
 | Tool | Address | What you find there |
 | --- | --- | --- |
 | The shop | <http://localhost:8080/shop> | Log in, buy, pay, cancel. **Developer tools** in the menu links to everything below |
-| Developer tools: scenario and faults | <http://localhost:8080/developer-tools> | The running scenario and the switches of its faults |
+| Developer tools: scenario and faults | <http://localhost:8080/developer-tools> | The running scenario, and the switches of the faults an exercise turns on or off. A fault that's always on, as in the incidents, has no switch |
 | Sandbox payment provider | <http://localhost:8080/sandbox/payments> | Each payment's calls, and faults you switch on for one payment |
 | Sandbox warehouse | <http://localhost:8080/sandbox/warehouse> | Send or reject packages, change the stock |
 | Swagger UI | <http://localhost:8080/swagger-ui/index.html> | The web API, with `ETag`, `If-Match` and `If-None-Match` |

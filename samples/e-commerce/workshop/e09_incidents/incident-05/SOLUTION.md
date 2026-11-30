@@ -8,9 +8,12 @@ The shop charges the customer only after the package has left. For Quinn, the pa
 
 ## How you can see it
 
-- **pgweb:** Quinn's payment stream ends with `PaymentCaptureFailed`, with the provider's reason, and then `PaymentFailed`. The order stream then has `OrderPaymentFailed`, and its `dueAt` is the deadline to pay again.
-- **The shop:** Quinn's order page offers **Retry payment**.
-- **Grafana:** the alert **Capture failed** fired when the charge was refused.
+- **pgweb:** Quinn's payment stream ends with `PaymentCaptureFailed`, with the provider's reason, `UnexpectedError`. The order stream then has `OrderPaymentFailed`, and its `dueAt`, 10 minutes later, is the deadline to pay again.
+- **Kafbat UI:** on `payments-responses`, the payments module told the orders module with `PaymentFailed`. That message carries no reason: the reason stays in the payment stream.
+- **Loki:** the only place the provider's refusal shows: "Capturing payment … failed", with "The sandbox payment gateway refused the call for payment …". The spans stay green: the shop turned the refusal into the event `PaymentCaptureFailed`, not into an error.
+- **The shop:** Quinn's order page offers **Retry payment** until the deadline.
+- **Grafana:** the alert **Capture failed** fired when the charge was refused, and cleared by itself 5 minutes later: someone who looks later sees no alert firing.
+- **After the deadline:** within 15 seconds, the order stream gets `OrderClosedUnpaid`, the page offers nothing more, and **Money lost** fires.
 
 ## Does anything need to change?
 
@@ -18,7 +21,7 @@ The shop charges the customer only after the package has left. For Quinn, the pa
 
 ## Asking the agent
 
-With only the `grafana` server, the agent can read traces, metrics, logs and alerts. That shows the **Capture failed** alert. It doesn't show the provider's reason or the deadline: both are in the stored events, and the `grafana` server can't read them.
+With only the `grafana` server, the agent can read traces, metrics, logs and alerts. That shows the order of the commands, the package sent before `CapturePayment`, the provider's refusal in Loki ("The sandbox payment gateway refused the call for payment …") and the **Capture failed** alert. It doesn't show the reason the shop stored, `UnexpectedError`, or the deadline: both are in the stored events, and the `grafana` server can't read them.
 
 With all four servers, the agent can also read Quinn's payment and order streams with the `postgres` server.
 

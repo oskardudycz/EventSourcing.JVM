@@ -16,7 +16,7 @@ Or, with a JDK, run the shop and the shopper from your local code, next to the s
 
 > **Finance:** "This customer's package left the warehouse, and we have no money for it. The customer is `9c16a4bd-9c50-46da-8269-03392c1112a4`."
 
-The customer shops 30 seconds after the shopper starts. Their first order is `Order-9c16a4bd-9c50-46da-8269-03392c1112a4-1`.
+The customer shops 30 seconds after the shopper starts. Their first order is `Order-9c16a4bd-9c50-46da-8269-03392c1112a4-1`. Keep the shop running until about 12 minutes after that, so you see what happens when the customer's deadline passes.
 
 ## Find out
 
