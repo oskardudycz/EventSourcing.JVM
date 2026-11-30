@@ -138,7 +138,7 @@ Yes, if the switch were on in production. Each fix has a cost:
 
 The sample's code stays as it is, because the switch is off by default.
 
-In the code: the sandbox warehouse sends both messages in [SandboxWarehouse.java:142-158](../../src/main/java/io/eventdriven/ecommerce/shipments/sandbox/SandboxWarehouse.java#L142-L158), both go to `shipments-internal` with the shipment's key in [ShipmentsConfig.java:52-54](../../src/main/java/io/eventdriven/ecommerce/shipments/ShipmentsConfig.java#L52-L54), and the shipment ignores a delivery before the send in [ShipmentDecider.java `deliver`](../../src/main/java/io/eventdriven/ecommerce/shipments/ShipmentDecider.java#L58).
+In the code: the sandbox warehouse sends both messages in [SandboxWarehouse.java:144-164](../../src/main/java/io/eventdriven/ecommerce/shipments/sandbox/SandboxWarehouse.java#L144-L164), both go to `shipments-internal` with the shipment's key in [ShipmentsConfig.java:52-54](../../src/main/java/io/eventdriven/ecommerce/shipments/ShipmentsConfig.java#L52-L54), and the shipment ignores a delivery before the send in [ShipmentDecider.java `deliver`](../../src/main/java/io/eventdriven/ecommerce/shipments/ShipmentDecider.java#L58).
 
 Read more: the [Events Ordering guide](https://event-driven.io/en/guides/events-ordering/), [Requeuing Roulette in Event-Driven Architecture and Messaging](https://event-driven.io/en/requeuing_roulette_in_messaging/), [Ordering, Grouping and Consistency in Messaging systems](https://event-driven.io/en/ordering-grouping-and-consistency/) and [The Order of Things: Why You Can't Have Both Speed and Ordering in Distributed Systems](https://event-driven.io/en/the-order-of-things-why-you-cant/).
 
