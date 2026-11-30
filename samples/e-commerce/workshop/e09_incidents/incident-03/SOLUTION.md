@@ -10,9 +10,10 @@ The order pages read from a view, the order statuses, and the store subscription
 
 ## How you can see it
 
-- **Grafana:** on the **Purchases** dashboard, **Subscription lag** grows for `order-statuses`, and the alert **Views falling behind** fires for it.
-- **Loki:** the same error from `order-statuses` after each retry.
-- **pgweb:** the `order-statuses` checkpoint in `processor_checkpoints` stays at the same place. The first event after it is Olga's `OrderConfirmed`. The subscription reads events in the order of `(transaction_id, global_position)`, so that is the event it waits on.
+- **Grafana:** on the **Purchases** dashboard, **Subscription lag** grows for `order-statuses`, and the alert **Views falling behind** fires for it. A few minutes later **HTTP errors** fires too: `OrderStatus` in the web API answers `503` with `Retry-After` while the view is behind, as in [exercise 5](../../e05_concurrency-and-consistency/SOLUTION.md#3-a-slow-view). That follows from the stuck subscription; it isn't a second fault.
+- **Tempo:** in the trace of Olga's checkout, `handle OrderConfirmed` repeats every few seconds, each time with an error: "The database connection was lost before the commit". Its `project OrderStatuses` span ends without an error, so the handling worked and the commit after it failed.
+- **Loki:** the same error from `order-statuses` after each retry. After three in a row: "Subscription 'order-statuses' is failed on the event at Checkpoint[transactionId=…, position=…] after 3 attempts; it keeps retrying it".
+- **pgweb:** the `order-statuses` checkpoint in `processor_checkpoints` stays at the same place. The first event after it is Olga's `OrderConfirmed`. The subscription reads events in the order of `(transaction_id, global_position)`, so that is the event it waits on. In `order_status`, Olga's order stays at version 2 and `Processing`, while `customer_order`, which another subscription keeps up to date, shows it `Completed` at version 7. The orders placed after her order was confirmed aren't in `order_status` at all.
 
 ## Does anything need to change?
 
@@ -22,11 +23,12 @@ Why the subscription waits instead of skipping: each order status is built from 
 
 ## Asking the agent
 
-With only the `grafana` server, the agent can read traces, metrics, logs and alerts. That shows which subscription stopped: the lag, the alert and the error all name `order-statuses`. It doesn't show on which event: the checkpoint and the events are in the database, and the `grafana` server can't read it.
+With only the `grafana` server, the agent can read traces, metrics, logs and alerts. That shows which subscription stopped: the lag, the alert and the error all name `order-statuses`. It shows on which event too: the failed `handle OrderConfirmed` spans are in Olga's trace, and the log names the checkpoint. It doesn't show what the order pages show: the views are in the database, and the `grafana` server can't read it.
 
-With all four servers, the agent can also read the `order-statuses` checkpoint and the events after it with the `postgres` server.
+With all four servers, the agent can also read the `order-statuses` checkpoint, the events after it and the views with the `postgres` server.
 
 Check its answers against these facts:
 
 - The subscription waits on Olga's `OrderConfirmed`, the first event after its checkpoint.
+- It isn't a database outage, though the error says the connection was lost: the other subscriptions keep writing to the same database, and only this event fails, every time.
 - Skipping the event silently isn't a fix: her order would never show as confirmed in the view, and nothing would say so.
