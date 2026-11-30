@@ -57,7 +57,7 @@ The tests are in the code, not in the running shop, so the agent answers this on
 
 Check its answer against these facts:
 
-- `PurchaseTests` checks the trace with `expectTrace` and `expectCorrelatedTrace`. Other tests check the ids with `expectCausation`.
+- `PurchaseTests` checks the trace with `expectTrace` and `expectCorrelatedTrace`, and its checkout test also checks the ids with `expectCausation`. `ObservabilityScenarioTests` checks the ids of a whole purchase, and `TestDrivenInstrumentationExerciseTests` shows which check catches a lost `traceparent`.
 - `OtlpExportTests` sends a checkout to Grafana and finds it there as one trace, as metrics and as logs. It also checks that the dashboards show a payment that timed out, and that a refused capture fires the **Capture failed** alert. `ShopTelemetryInBrowserTests` finds a purchase made in a browser as one trace, as metrics and as logs.
 - The trace checks read the spans. `expectCausation` reads the ids that the messages and the stored events carry.
 - The tests use the real OpenTelemetry setup and read the finished spans. The repository's rules forbid mocking libraries.
