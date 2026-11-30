@@ -6,6 +6,7 @@ import io.eventdriven.ecommerce.payments.sandbox.SandboxPaymentGateway;
 import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
 import io.eventdriven.ecommerce.workshop.Scenario.AtThePaymentProvider;
 import io.eventdriven.ecommerce.workshop.Scenario.AtTheWarehouse;
+import io.eventdriven.ecommerce.workshop.Scenario.InTheDatabase;
 import io.eventdriven.ecommerce.workshop.Scenario.InTheStore;
 import io.eventdriven.ecommerce.workshop.Scenario.OnTheBus;
 import io.eventdriven.ecommerce.workshop.Scenario.ScenarioFault;
@@ -22,18 +23,21 @@ public class WorkshopScenario {
     private final SubscriptionFaults subscriptionFaults;
     private final SandboxPaymentGateway paymentGateway;
     private final SandboxWarehouse warehouse;
+    private final DatabaseFaults databaseFaults;
 
     public WorkshopScenario(
             Optional<Scenario> scenario,
             MessageFaults messageFaults,
             SubscriptionFaults subscriptionFaults,
             SandboxPaymentGateway paymentGateway,
-            SandboxWarehouse warehouse) {
+            SandboxWarehouse warehouse,
+            DatabaseFaults databaseFaults) {
         this.scenario = scenario;
         this.messageFaults = messageFaults;
         this.subscriptionFaults = subscriptionFaults;
         this.paymentGateway = paymentGateway;
         this.warehouse = warehouse;
+        this.databaseFaults = databaseFaults;
 
         faults().stream().filter(fault -> fault.when() != Switch.OffAtStart).forEach(fault -> switchTo(fault, true));
     }
@@ -80,6 +84,7 @@ public class WorkshopScenario {
             case AtThePaymentProvider provider ->
                 paymentGateway.isOnForCustomer(provider.customerId(), provider.fault());
             case AtTheWarehouse place -> warehouse.isOnForCustomer(place.customerId(), place.fault());
+            case InTheDatabase database -> databaseFaults.isOnForCustomer(database.customerId(), database.fault());
         };
     }
 
@@ -100,6 +105,10 @@ public class WorkshopScenario {
             case AtTheWarehouse place -> {
                 if (on) warehouse.switchOnForCustomer(place.customerId(), place.fault());
                 else warehouse.switchOffForCustomer(place.customerId(), place.fault());
+            }
+            case InTheDatabase database -> {
+                if (on) databaseFaults.switchOnForCustomer(database.customerId(), database.fault());
+                else databaseFaults.switchOffForCustomer(database.customerId(), database.fault());
             }
         }
     }

@@ -5,6 +5,7 @@ import io.eventdriven.core.messaging.faults.MessageFaults;
 import io.eventdriven.core.time.ClockHolds;
 import io.eventdriven.ecommerce.payments.sandbox.SandboxPaymentGateway;
 import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
+import jakarta.persistence.EntityManagerFactory;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
@@ -13,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @Configuration
 public class WorkshopConfig {
@@ -42,17 +44,24 @@ public class WorkshopConfig {
     }
 
     @Bean
+    DatabaseFaults databaseFaults(JdbcTemplate jdbc, EntityManagerFactory viewsAreCreated) {
+        return new DatabaseFaults(jdbc);
+    }
+
+    @Bean
     WorkshopScenario workshopScenario(
             @Value("${workshop.scenario:}") String name,
             FaultTimings timings,
             MessageFaults messageFaults,
             SubscriptionFaults subscriptionFaults,
             SandboxPaymentGateway paymentGateway,
-            SandboxWarehouse warehouse) {
+            SandboxWarehouse warehouse,
+            DatabaseFaults databaseFaults) {
         var scenario =
                 name.isBlank() ? Optional.<Scenario>empty() : Optional.of(Scenarios.named(name.strip(), timings));
         scenario.ifPresent(running -> logger.info("Workshop scenario '{}' runs", running.name()));
 
-        return new WorkshopScenario(scenario, messageFaults, subscriptionFaults, paymentGateway, warehouse);
+        return new WorkshopScenario(
+                scenario, messageFaults, subscriptionFaults, paymentGateway, warehouse, databaseFaults);
     }
 }

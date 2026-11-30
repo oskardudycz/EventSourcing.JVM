@@ -9,6 +9,7 @@ import javax.sql.DataSource;
 import org.hibernate.cfg.AvailableSettings;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
+import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.context.annotation.Bean;
@@ -21,6 +22,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 @AutoConfigurationPackage(basePackageClasses = SubscriptionCheckpoint.class)
 public class ProjectionsDatabaseConfig {
     @Bean
+    @ConfigurationProperties("spring.datasource.hikari")
     DataSource dataSource(@Value("${projections.database}") String type, DataSourceProperties properties) {
         return switch (type) {
             case "h2" ->
