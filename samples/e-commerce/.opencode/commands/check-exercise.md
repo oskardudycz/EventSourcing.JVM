@@ -38,7 +38,7 @@ Check the exercise `$ARGUMENTS` in `workshop/` against a running workshop. The f
    ```
 
    It takes about 10 minutes and stops at $5; each question to Claude Code stops at $2. Check every change it suggests against the code and the running shop before taking it: an attendee without a browser misses what the UI shows.
-6. Report, per question and per agent: right, wrong or made up, with the evidence. Then fix the docs:
+6. Report, per question and per agent: right, wrong or made up, with the evidence. Then fix the docs. A session started in this folder can't read `SOLUTION.md`: the sample's agent config denies it, so attendees' agents can't spoil the exercises. List the `SOLUTION.md` fixes in the report, to make from a session started at the repository root. The other fixes:
    - a wrong answer from either agent becomes one more fact, on its own line, under "Check its answer against these facts" in the exercise's `SOLUTION.md`, with the call that shows it;
    - a question the agents can't answer becomes a fix in the exercise's README or in the sample's `AGENTS.md`;
    - a change the attendee suggests goes into the README once it is checked.

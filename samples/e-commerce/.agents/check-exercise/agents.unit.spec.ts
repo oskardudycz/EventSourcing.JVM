@@ -113,13 +113,14 @@ describe('agent configs', () => {
     ]);
   });
 
-  it('runs Codex read-only with the other servers turned off, and resumes its thread for a follow-up', () => {
+  it('runs Codex in the sample\'s permission profile made read-only, with the other servers turned off, and resumes its thread for a follow-up', () => {
     assert.deepEqual(codexArgs('Why?', 'q1.md', ['grafana', 'postgres']), [
       'exec', '-c', 'mcp_servers.kafbat.enabled=false', '-c', 'mcp_servers.rabbitmq.enabled=false',
-      '--trust', '--skip-git-repo-check', '--sandbox', 'read-only', '--json', '-o', 'q1.md', 'Why?',
+      '-c', 'permissions.workshop.extends=":read-only"', '--trust', '--skip-git-repo-check', '--json', '-o', 'q1.md', 'Why?',
     ]);
     assert.deepEqual(codexArgs('And then?', 'q2.md', ['grafana', 'postgres', 'kafbat', 'rabbitmq'], 'thread-1'), [
-      'exec', 'resume', 'thread-1', '--trust', '--skip-git-repo-check', '--json', '-o', 'q2.md', 'And then?',
+      'exec', 'resume', 'thread-1', '-c', 'permissions.workshop.extends=":read-only"', '--trust', '--skip-git-repo-check',
+      '--json', '-o', 'q2.md', 'And then?',
     ]);
   });
 
