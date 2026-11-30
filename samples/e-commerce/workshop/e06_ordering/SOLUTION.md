@@ -6,8 +6,8 @@ Words from the kit's list used here: [our facts and their rumours](../README.md#
 
 **What you find**
 
-- The orders module handled Gaby's `PaymentAuthorized`, from the queue `orders-payments-responses`, about 20 seconds before her `StockReserved`, from `orders-shipments-responses`.
-- Gaby's order stream has `OrderPaymentAuthorized` before `OrderStockReserved`, by `stream_position`, and `OrderConfirmed` after both.
+- The orders module handled Gaby's `PaymentAuthorized`, found with [`{ span.customerId = "b6f6dfed-a0fc-4fb6-aaad-599ecb433e33" && (name = "handle PaymentAuthorized" || name = "handle StockReserved") }`][gaby], from the queue `orders-payments-responses`, about 20 seconds before her `StockReserved`, from `orders-shipments-responses`.
+- Gaby's order stream, read with the [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one stream, with their metadata" and `'Order-b6f6dfed-a0fc-4fb6-aaad-599ecb433e33-1'`, has `OrderPaymentAuthorized` before `OrderStockReserved`, by `stream_position`, and `OrderConfirmed` after both.
 
 **Why the order was still confirmed**
 
@@ -27,9 +27,9 @@ Read more: [Dealing with Race Conditions in Event-Driven Architecture with Read 
 
 **What you find**
 
-- `OrderCanceled` says `paymentStatus` `NotAuthorized`: when Hugo canceled, the payment hadn't been authorized yet. It also says `shipmentStatus` `NotReserved`: the stock was reserved, but its answer hadn't reached the order yet. When it arrives, right after the cancel, the order releases the stock with `OrderStockReleaseRequested`, appended by `RecordOrderStockReservation`, as in Ivy's case in task 3.
-- Then the authorization arrives. The orders module handles `RecordOrderPaymentAuthorization` for the canceled order and records `OrderPaymentReleaseRequested`, which turns into the command `CancelPayment`.
-- Hugo's payment stream has the authorization, followed by the cancel. The sandbox payment page shows the checkout session Hugo paid on, then `cancel`.
+- In Hugo's order stream, `'Order-b771d6a4-b683-4363-ab75-ae7b91f6ee07-1'`, `OrderCanceled` says `paymentStatus` `NotAuthorized`: when Hugo canceled, the payment hadn't been authorized yet. It also says `shipmentStatus` `NotReserved`: the stock was reserved, but its answer hadn't reached the order yet. When it arrives, right after the cancel, the order releases the stock with `OrderStockReleaseRequested`, appended by `RecordOrderStockReservation`, as in Ivy's case in task 3.
+- Then the authorization arrives. [`{ span.eventdriven.stream.name = "Order-b771d6a4-b683-4363-ab75-ae7b91f6ee07-1" }`][hugo] shows the orders module handle `RecordOrderPaymentAuthorization` for the canceled order and record `OrderPaymentReleaseRequested`, which turns into the command `CancelPayment`.
+- Hugo's payment stream has the authorization, followed by the cancel. The [sandbox payments page](http://localhost:8080/sandbox/payments) shows the checkout session Hugo paid on, then `cancel`.
 - No money is held for Hugo, and **Money lost** doesn't fire.
 
 **Why**
@@ -44,7 +44,7 @@ In the code: the late answer is handled in [OrderDecider.java:53-57](../../src/m
 
 **What you find**
 
-- `OrderCanceled` says `shipmentStatus` `NotReserved`. Then the order records `OrderStockReleaseRequested`.
+- The [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one purchase", with `ff6931a0-ff53-4a19-bd5d-fa442a513694-1`, shows Ivy's streams. `OrderCanceled` says `shipmentStatus` `NotReserved`. Then the order records `OrderStockReleaseRequested`.
 - Ivy's shipment stream has `StockReserved`, then `StockReleased`.
 
 **Why**
@@ -60,7 +60,7 @@ In the code: [OrderDecider.java `recordStockReservation`](../../src/main/java/io
 **What you find**
 
 - The cart's stream has `ProductItemAddedToShoppingCart` twice, `ProductItemRemovedFromShoppingCart` once, and `ShoppingCartCheckedOut`.
-- On Kafka, `shopping_carts-external` has one message for your cart: `ShoppingCartCheckedOut`, with the final products and the total. On RabbitMQ, there is one `handle ShoppingCartCheckedOut` span on `orders-shopping_carts-external`.
+- On Kafka, [`shopping_carts-external`](http://localhost:8090/ui/clusters/e-commerce/all-topics/shopping_carts-external/messages) has one message for your cart: `ShoppingCartCheckedOut`, with the final products and the total. On RabbitMQ, there is one `handle ShoppingCartCheckedOut` span on `orders-shopping_carts-external`.
 
 **Why**
 
@@ -99,7 +99,7 @@ Read more: [Handling Events Coming in an Unknown Order](https://event-driven.io/
 
 **What you find**
 
-- Each RabbitMQ queue shows two consumers, and every purchase still completes.
+- Each queue in the [RabbitMQ management UI](http://localhost:15672) shows two consumers, and every purchase still completes.
 
 **Why the purchases don't break**
 
@@ -119,14 +119,32 @@ Read more: [Requeuing Roulette in Event-Driven Architecture and Messaging](https
 
 **What you find**
 
-- **Switch off:** Igor's shipment ends as `Delivered`, about 30 seconds late. Handling his `ConfirmPackageSent` is slow, and `shipments-internal` has one consumer, so every message behind it waits. The queue's depth on RabbitMQ, or the consumer lag of `shipments-internal` in Kafbat UI, goes up for that time. On RabbitMQ the waiting messages show as **Unacked**, not **Ready**: the one consumer has already taken them, and handles them one by one. As the grouping article puts it: "A slow task in one group delays all subsequent tasks in that group."
-- **Switch on, RabbitMQ:** the second consumer takes `DeliverPackage` while the first is still busy with `ConfirmPackageSent`. In Tempo, `handle ConfirmPackageSent` starts first but takes about 30 seconds, and `handle DeliverPackage` starts a few milliseconds later and ends inside it. So the delivery is decided first, with `eventdriven.stream.version.before` equal to `.after`: nothing was stored. The warehouse page says the package was delivered, but Igor's shipment stream ends with `PackageWasSent`. Loki and the alerts show nothing: the delivery was lost without an error. The other shipments no longer wait.
+- **Switch off:** Igor's shipment ends as `Delivered`, about 30 seconds late. Handling his `ConfirmPackageSent` is slow, and `shipments-internal` has one consumer, so every message behind it waits. The depth of [`shipments-internal`](http://localhost:15672/#/queues/%2F/shipments-internal) on RabbitMQ, or its consumer lag in [Kafbat UI](http://localhost:8090) › **Consumers**, goes up for that time. On RabbitMQ the waiting messages show as **Unacked**, not **Ready**: the one consumer has already taken them, and handles them one by one. As the grouping article puts it: "A slow task in one group delays all subsequent tasks in that group."
+- **Switch on, RabbitMQ:** the second consumer takes `DeliverPackage` while the first is still busy with `ConfirmPackageSent`. In [Tempo][tempo], `handle ConfirmPackageSent` starts first but takes about 30 seconds, and `handle DeliverPackage` starts a few milliseconds later and ends inside it. So the delivery is decided first, with `eventdriven.stream.version.before` equal to `.after`: nothing was stored. The warehouse page says the package was delivered, but Igor's shipment stream ends with `PackageWasSent`. Loki and the alerts show nothing: the delivery was lost without an error. The other shipments no longer wait.
 - The order page and `order_status` say the same for every one of Igor's orders, delivered or not: `Completed`, with the shipment `Sent`. The orders module doesn't follow the delivery. Only his shipment stream and the warehouse page tell the two apart.
 - **Switch on, Kafka:** each consumer group has two members, and each reads its own partitions. All the messages of one key go to one partition, and one member reads them, in order: an order's messages have a key such as `ecommerce.order.<order id>`, and Igor's two messages have his shipment's. So Igor's shipment ends as `Delivered`; only his partition waits.
 
 **Why**
 
 The warehouse's `ConfirmPackageSent` and `DeliverPackage` are causally related: a delivery only makes sense after the package was sent. But nothing makes the warehouse wait for the shop to handle the first before it sends the second. Both go to `shipments-internal` with the shipment's id as their key. A shipment that isn't marked as sent ignores a delivery. With one consumer per queue, or with messages grouped by key, the two stay in order. With two consumers on one RabbitMQ queue, they don't: the order in the queue isn't the order of processing.
+
+```mermaid
+sequenceDiagram
+    participant Warehouse
+    participant Queue as shipments-internal
+    participant C1 as Consumer 1
+    participant C2 as Consumer 2
+    participant Stream as Igor's shipment stream
+    Warehouse->>Queue: ConfirmPackageSent
+    Warehouse->>Queue: DeliverPackage
+    Queue->>C1: ConfirmPackageSent
+    Queue->>C2: DeliverPackage
+    C2->>Stream: read: not sent yet
+    Note over C2: decides no events:<br/>version after = version before
+    C1->>Stream: append PackageWasSent, 30 seconds later
+```
+
+On Kafka, both messages have the shipment's key, so they land on one partition, which one consumer reads in order: `DeliverPackage` waits for `ConfirmPackageSent`.
 
 **Does anything need to change?**
 
@@ -164,3 +182,7 @@ Check its answers against these facts:
 - A gap in `global_position` doesn't mean an event is missing. Only `stream_position` can show that.
 - Two consumers don't break the order of every purchase. They can only mix up messages that are in one queue together.
 - Igor's delivery wasn't recorded: its span stored nothing, and his shipment stream ends with `PackageWasSent`, although no error was logged.
+
+[tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
+[gaby]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%7B%20span.customerId%20%3D%20%5C%22b6f6dfed-a0fc-4fb6-aaad-599ecb433e33%5C%22%20%26%26%20%28name%20%3D%20%5C%22handle%20PaymentAuthorized%5C%22%20%7C%7C%20name%20%3D%20%5C%22handle%20StockReserved%5C%22%29%20%7D%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
+[hugo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%7B%20span.eventdriven.stream.name%20%3D%20%5C%22Order-b771d6a4-b683-4363-ab75-ae7b91f6ee07-1%5C%22%20%7D%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D

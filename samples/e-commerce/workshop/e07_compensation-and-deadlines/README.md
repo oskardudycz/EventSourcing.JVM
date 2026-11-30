@@ -48,7 +48,7 @@ The deadlines are short in the workshop: a payment times out after 5 minutes, th
 
 This task is about a step that fails after another one succeeded.
 
-1. Buy **Limited edition trail shoes**, which are out of stock from the start. What does the order page offer? Read the order stream.
+1. Buy **Limited edition trail shoes**, which are out of stock from the start. What does the order page offer? Read the order stream, with the [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one stream, with their metadata" in [pgweb](http://localhost:8081) and `'Order-<customer id>-<n>'`.
 2. Pay for that order through the checkout-session endpoint in Swagger UI (`CreateCheckoutSession`). What happens to the order and the payment?
 3. Buy it again and don't pay. What happens when the payment times out?
 4. Buy and pay for something else, then click **Reject** for it on the sandbox warehouse page. What happens, and what does `OrderCanceled` say?
@@ -89,7 +89,7 @@ This task is about a purchase whose next step never comes.
 <details>
 <summary>Hint</summary>
 
-Read `captureBefore` in Kim's payment stream, and search Tempo for spans around that time with her payment's stream name.
+Read `captureBefore` in Kim's payment stream, and search [Tempo][tempo] for spans around that time with her payment's stream name, `Payment-9029ded1-e860-4ddc-8282-8781e931659e-1`.
 
 </details>
 
@@ -134,3 +134,5 @@ Agree in your group:
 ## Solution
 
 [SOLUTION.md](./SOLUTION.md)
+
+[tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D

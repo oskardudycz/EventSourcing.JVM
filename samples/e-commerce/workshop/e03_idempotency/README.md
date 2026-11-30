@@ -44,16 +44,16 @@ Use your own purchases for task 1. Springwolf UI (<http://localhost:8080/springw
 
 Each case shows what the shop does with a copy of something it has already handled. Case 4 waits 5 minutes for a payment to time out, so start it first and do the others while you wait.
 
-1. **The same command again.** Buy and pay, so the order page shows **Processing**. Then publish `RecordOrderPaymentAuthorization` on `orders-internal` with your order id and payment id. Find its `command.handle` span in Tempo, for example with `{ span.eventdriven.command.type = "RecordOrderPaymentAuthorization" && span.eventdriven.stream.name = "Order-<customer id>-1" }`. Did the order stream get a new event? Why, or why not?
+1. **The same command again.** Buy and pay, so the order page shows **Processing**. Then publish `RecordOrderPaymentAuthorization` on `orders-internal` with your order id and payment id. Find its `command.handle` span in [Tempo][tempo], for example with `{ span.eventdriven.command.type = "RecordOrderPaymentAuthorization" && span.eventdriven.stream.name = "Order-<customer id>-1" }`. Did the order stream get a new event? Why, or why not?
 2. **A double click.** Check out a new cart. On the order page, click **Pay now**, go back, and click it again. Do you get two checkout sessions?
 3. **A late cancel.** Take a confirmed order and call `CancelOrder` in Swagger UI (<http://localhost:8080/swagger-ui/index.html>). What does it answer? Does the order stream get anything new? Why does the endpoint answer that, and not an error?
 4. **A late answer about an old payment.** Check out and don't pay. After 5 minutes the payment times out, and the order page offers **Retry payment**. Retry, pay the new payment, and then publish `PaymentFailed` on `payments-responses` with the *first* payment's id. What does the order do?
-5. **The same checkout again.** Check out a cart, then publish its `ShoppingCartCheckedOut` again on `shopping_carts-external`. You can copy the payload from the cart's record on `shopping_carts-external` in Kafbat UI: the stored event in pgweb has only the cart's id, and the message needs the products and the total too. How many orders do you have? Compare the copy's `messageId` with the original's. What would happen if the order id were random?
+5. **The same checkout again.** Check out a cart, then publish its `ShoppingCartCheckedOut` again on `shopping_carts-external`. You can copy the payload from the cart's record on [`shopping_carts-external`](http://localhost:8090/ui/clusters/e-commerce/all-topics/shopping_carts-external/messages) in [Kafbat UI](http://localhost:8090), found by your `<customer id>-1` in **Search**: the stored event in pgweb has only the cart's id, and the message needs the products and the total too. How many orders do you have? Compare the copy's `messageId` with the original's. What would happen if the order id were random?
 
 <details>
 <summary>Hint</summary>
 
-Compare the span's `eventdriven.stream.version.before` and `eventdriven.stream.version.after`, or read `eventdriven.command.event_count`, and the stream's last `stream_position` before and after. For the double click, look at the payment stream, and at the sandbox's payments page, which lists the calls the provider got. For the same checkout, see [predictable ids](../README.md#predictable-ids). For the old payment, compare the `paymentId` in the order's latest events with the one you published.
+Compare the span's `eventdriven.stream.version.before` and `eventdriven.stream.version.after`, or read `eventdriven.command.event_count`, and the stream's last `stream_position` before and after, with the [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one stream, with their metadata" in [pgweb](http://localhost:8081). For the double click, look at the payment stream, and at the sandbox's payments page, which lists the calls the provider got. For the same checkout, see [predictable ids](../README.md#predictable-ids). For the old payment, compare the `paymentId` in the order's latest events with the one you published.
 
 </details>
 
@@ -68,7 +68,7 @@ This task shows how to prove from evidence that a duplicate changed nothing. If 
 <details>
 <summary>Hint</summary>
 
-Search Tempo with `{ name = "handle PaymentAuthorized" && span.customerId = "38175f0f-7049-4aba-8680-f257beb0ac19" }`, and compare their `messaging.message.id`. Spans with that name handle either the payment's stored event, inside the payments module, or the event the orders module takes from `orders-payments-responses`: see [our facts and their rumours](../README.md#our-facts-and-their-rumours). Count `PaymentCaptured` per payment stream in pgweb.
+Search Tempo with [`{ name = "handle PaymentAuthorized" && span.customerId = "38175f0f-7049-4aba-8680-f257beb0ac19" }`][chloe], and compare their `messaging.message.id`. Spans with that name handle either the payment's stored event, inside the payments module, or the event the orders module takes from `orders-payments-responses`: see [our facts and their rumours](../README.md#our-facts-and-their-rumours). Count `PaymentCaptured` per payment stream in pgweb.
 
 </details>
 
@@ -114,3 +114,6 @@ Agree in your group:
 ## Solution
 
 [SOLUTION.md](./SOLUTION.md)
+
+[tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
+[chloe]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%7B%20name%20%3D%20%5C%22handle%20PaymentAuthorized%5C%22%20%26%26%20span.customerId%20%3D%20%5C%2238175f0f-7049-4aba-8680-f257beb0ac19%5C%22%20%7D%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D

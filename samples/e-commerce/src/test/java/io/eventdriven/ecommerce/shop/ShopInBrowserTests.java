@@ -46,6 +46,25 @@ public class ShopInBrowserTests extends BrowserE2ESpecification {
     }
 
     @Test
+    public void aCustomerOpensTheIdsOfTheirOrderAndCopiesTheOrderId() {
+        given(
+                        marty.logsIn(),
+                        marty.addsToCart(0),
+                        marty.checksOut(),
+                        marty.opensTheIdsOfTheOrder(),
+                        marty.waitsForTheOrderPageToRefresh(),
+                        screenshot("20-order-ids"))
+                .when(marty.copies("order"))
+                .then(
+                        expectPage(page -> assertThat(page.getByText("urn:ecommerce:order:" + marty.orderTail()))
+                                .isVisible()),
+                        expectPage(page -> org.assertj.core.api.Assertions.assertThat(
+                                        page.evaluate("navigator.clipboard.readText()"))
+                                .isEqualTo("urn:ecommerce:order:" + marty.orderTail())),
+                        expectNoFailedResponses());
+    }
+
+    @Test
     public void swaggerUiShowsTheWebApiOfEachModule() {
         given().when(opens("/swagger-ui/index.html"))
                 .then(

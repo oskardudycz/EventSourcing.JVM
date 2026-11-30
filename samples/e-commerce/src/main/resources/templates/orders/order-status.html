@@ -12,7 +12,7 @@
   <div class="page-title">
     <div>
       <h1>Order status</h1>
-      <p class="muted" th:title="${orderTail}" th:text="'Order #' + ${orderNumber}">Order</p>
+      <details th:replace="~{shop/fragments :: ids(${orderNumber}, ${customerId}, ${orderId}, ${paymentId})}"></details>
     </div>
     <span class="badge large" th:classappend="${order.progress.name()}" th:text="${order.progress.label()}">Status</span>
   </div>

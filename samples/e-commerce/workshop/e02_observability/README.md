@@ -42,7 +42,7 @@ Or, with a JDK, run the shop and the shopper from your local code, next to the s
 
 This task shows what metrics and alerts can tell you, and what they can't.
 
-Wait until Ben has shopped and his package was sent. Open Grafana › **Dashboards** › **Purchases** and Grafana › **Alerting** › **Alert rules**.
+Wait until Ben has shopped and his package was sent. Open the [Purchases](http://localhost:3000/d/purchases) dashboard and the [alert rules](http://localhost:3000/alerting/list).
 
 1. Does anything on the dashboard or in the alerts show that Ben's purchase is different from anyone else's?
 2. Which question would an alert have to watch to catch his case? Could you have written it before you knew about it?
@@ -60,9 +60,9 @@ This task shows how the correlation and causation ids pass from message to messa
 
 Buy something yourself, as in [exercise 1](../e01_tools/): log in, add two products, check out, pay with `4242 4242 4242 4242`, and send the package on the sandbox warehouse page.
 
-1. In pgweb, read `correlationId` and `causationId` in the `message_metadata` of your purchase's events. The saved query "Events of one correlation id" helps. How many correlation ids do you find, leaving out the products you added? Which events share each one, and which click started it?
+1. Run the [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one purchase" in [pgweb](http://localhost:8081), with your `<customer id>-1`, and read `correlationId` and `causationId` in each event's `message_metadata`. The saved query "Events of one correlation id", with one of those ids, shows every event that shares it. How many correlation ids do you find, leaving out the products you added? Which events share each one, and which click started it?
 2. For each event, find the message its causation id points to. Is any of them in the database? Where are the others?
-3. In Tempo, find the two spans named `handle ConfirmPaymentAuthorization` of your payment: one is in the trace of your payment on the sandbox page (`{ name = "http post /sandbox/checkout/{sessionId}" }` at the time you paid), the other in the **Pay now** trace. Read `messaging.message.correlation_id` on both. One carries an id that is in none of your events. Which one, and which one carries the id of **Pay now**? Which correlation id do the events stored after the confirmation carry, and why?
+3. In [Tempo][tempo], find the two spans named `handle ConfirmPaymentAuthorization` of your payment: one is in the trace of your payment on the sandbox page (`{ name = "http post /sandbox/checkout/{sessionId}" }` at the time you paid), the other in the **Pay now** trace. Read `messaging.message.correlation_id` on both. One carries an id that is in none of your events. Which one, and which one carries the id of **Pay now**? Which correlation id do the events stored after the confirmation carry, and why?
 
 <details>
 <summary>Hint</summary>
@@ -77,9 +77,9 @@ This task shows how to follow a purchase whose trace is broken.
 
 Ben's customer id is `de5ea32a-c6a2-45b7-8ad2-c8dec11c76d1`, so his order is `Order-de5ea32a-c6a2-45b7-8ad2-c8dec11c76d1-1`.
 
-1. Find the traces of Ben's purchase in Tempo with `{ span.customerId = "de5ea32a-c6a2-45b7-8ad2-c8dec11c76d1" }`, and yours with your customer id. Each of your traces starts with an HTTP request. Where do the traces start that yours don't have?
+1. Find the traces of Ben's purchase in Tempo with [`{ span.customerId = "de5ea32a-c6a2-45b7-8ad2-c8dec11c76d1" }`][ben], and yours with your customer id. Each of your traces starts with an HTTP request. Where do the traces start that yours don't have?
 2. Check whether Ben's messages are still linked by their correlation and causation ids, in `message_metadata` and in the messages' headers.
-3. In Kafbat UI, compare the headers of Ben's messages with another customer's, on each topic his purchase used. On which topic do they differ? What is missing, and what is still there?
+3. In [Kafbat UI](http://localhost:8090) › **Topics**, compare the headers of Ben's messages with another customer's, on each topic his purchase used: open a topic's **Messages**, search for `de5ea32a-c6a2-45b7-8ad2-c8dec11c76d1-1`, and click **+** next to a message. On which topic do they differ? What is missing, and what is still there?
 4. Ask Tempo a question no dashboard answers: find every span of Ben's, across all his traces, with one query.
 
 On RabbitMQ, consumed messages aren't kept, so you can't read their headers afterwards. Compare the parents of the consumer spans in Tempo instead.
@@ -120,3 +120,6 @@ Agree in your group:
 ## Solution
 
 [SOLUTION.md](./SOLUTION.md)
+
+[tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
+[ben]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%7B%20span.customerId%20%3D%20%5C%22de5ea32a-c6a2-45b7-8ad2-c8dec11c76d1%5C%22%20%7D%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D

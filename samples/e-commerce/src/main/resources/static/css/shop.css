@@ -133,3 +133,30 @@ code { background: var(--background); padding: 2px 6px; border-radius: 4px; }
 .actions { white-space: nowrap; }
 .actions form { display: inline-block; margin-left: 8px; }
 .card.notice { border-color: #ffc7dc; background: #fff5f9; }
+.page-title .ids summary { list-style: none; cursor: pointer; }
+.page-title .ids summary::-webkit-details-marker { display: none; }
+.page-title .ids summary::after { content: " ▾"; font-size: 12px; }
+.page-title .ids { position: relative; }
+.page-title .ids[open] summary { color: var(--text); }
+.page-title .ids dl {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  z-index: 10;
+  display: grid;
+  grid-template-columns: max-content max-content;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 13px;
+  white-space: nowrap;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(26, 31, 54, 0.12);
+}
+.page-title .ids dt { color: var(--muted); }
+.page-title .ids dd { margin: 0; }
+.page-title .ids .copy { margin-left: 6px; padding: 1px 8px; font: inherit; font-size: 12px; color: var(--muted); background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+.page-title .ids .copy:hover { color: var(--text); background: var(--background); }

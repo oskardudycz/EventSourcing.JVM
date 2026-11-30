@@ -43,7 +43,7 @@ This task is about what a test of one purchase checks.
    ./gradlew test --tests 'io.eventdriven.ecommerce.PurchaseOnKafkaTests.theProvidersConfirmationConfirmsTheOrderAndRequestsFulfillmentInThePayNowTrace'
    ```
 
-3. Find its trace in Grafana (<http://localhost:3000>), in Tempo. Compare it with what `expectTrace` describes.
+3. Find its trace in [Tempo][tempo], in the Grafana from Docker Compose. Compare it with what `expectTrace` describes.
 
 <details>
 <summary>Hint</summary>
@@ -116,3 +116,5 @@ Agree in your group:
 ## Solution
 
 [SOLUTION.md](./SOLUTION.md)
+
+[tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D

@@ -45,13 +45,13 @@ This task shows what happens when two tabs change one cart.
 3. In tab 1, remove one product.
 4. In tab 2, which still shows both, click **Check out**.
 5. What does the shop show? Did it check out a cart?
-6. Open Grafana › **Dashboards** › **Purchases** and find **Append conflicts**. What does it show for that moment?
+6. Open the [Purchases](http://localhost:3000/d/purchases) dashboard and find **Append conflicts**, under **Watch out**. What does it show for that moment?
 7. Why doesn't the shop check out what tab 2 showed, and why doesn't it try again for you?
 
 <details>
 <summary>Hint</summary>
 
-Read your cart's stream in pgweb before and after, with `stream_position`, which starts at 0. Then look at what the checkout form sent along with the request.
+Read your cart's stream before and after, with the [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one stream, with their metadata" in [pgweb](http://localhost:8081) and `'ShoppingCart-<customer id>-1'`. `stream_position` starts at 0. Then look at what the checkout form sent along with the request.
 
 </details>
 
@@ -74,7 +74,7 @@ In Swagger UI (<http://localhost:8080/swagger-ui/index.html>):
 <details>
 <summary>Hint</summary>
 
-Compare the header value with the cart stream's last `stream_position` in pgweb. The cart is read from a view, which the cart's events update.
+Compare the header value with the cart stream's last `stream_position`, from the [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one stream, with their metadata" in [pgweb](http://localhost:8081). The cart is read from a view, which the cart's events update.
 
 </details>
 
@@ -86,13 +86,13 @@ This task shows what a client sees while a view is behind, and where it waits.
 2. Check out a cart, and as soon as the order is placed, call `OrderStatus` (`GET /customers/{customerId}/orders/{orderId}`) in Swagger UI. The order id is in your order page's address, after `/orders/`. Call it again a few times. What does it answer, with which headers, and how long does each call take?
 3. When it answers the order, call it again with its `ETag` in `If-None-Match`. What does it answer? Call it also for an order that doesn't exist: your order id with `-99` at the end instead of `-1`. What does that answer, and after how long?
 4. Look at your order page in the shop while the view is slow. What does it say, and does it change on its own?
-5. Watch **Subscription lag** on the **Purchases** dashboard. Which subscriptions are slowed besides the order statuses? What in your purchase waits because of it?
+5. Watch **Subscription lag** on the [Purchases](http://localhost:3000/d/purchases) dashboard. Which subscriptions are slowed besides the order statuses? What in your purchase waits because of it?
 6. The page asks again every second too. How is that different from a client that retries as fast as it can until the order is there? How long does the server hold each request, and what does it answer at the end?
 
 <details>
 <summary>Hint</summary>
 
-Time each call, and read the `Retry-After` header. For the other subscriptions, open your checkout's trace in Tempo, and compare when each `handle OrderPlaced` span starts and ends.
+Time each call, and read the `Retry-After` header. For the other subscriptions, open your checkout's trace in [Tempo][tempo], with `{ span.eventdriven.stream.name = "Order-<customer id>-<n>" }`, and compare when each `handle OrderPlaced` span starts and ends.
 
 </details>
 
@@ -125,3 +125,5 @@ Agree in your group:
 ## Solution
 
 [SOLUTION.md](./SOLUTION.md)
+
+[tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D

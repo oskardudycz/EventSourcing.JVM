@@ -15,7 +15,7 @@ The test starts from an order with an open checkout. When the provider confirms 
 - a business metric;
 - what the warehouse was asked to do.
 
-The test passes, and its trace shows in Tempo with the same tree. While the Grafana from Docker Compose runs, every test sends its telemetry there, so you can read a test run the same way as the running shop.
+The test passes, and its trace shows in [Tempo][tempo] with the same tree. While the Grafana from Docker Compose runs, every test sends its telemetry there, so you can read a test run the same way as the running shop.
 
 **Why**
 
@@ -62,3 +62,5 @@ Check its answer against these facts:
 - The trace checks read the spans. `expectCausation` reads the ids that the messages and the stored events carry.
 - The tests use the real OpenTelemetry setup and read the finished spans. The repository's rules forbid mocking libraries.
 - Each claim should name its file. For a claim without one, ask "which file shows that?".
+
+[tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
