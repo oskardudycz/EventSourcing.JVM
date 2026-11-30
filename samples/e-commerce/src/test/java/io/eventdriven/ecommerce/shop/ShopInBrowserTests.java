@@ -61,6 +61,9 @@ public class ShopInBrowserTests extends BrowserE2ESpecification {
                         expectPage(page -> org.assertj.core.api.Assertions.assertThat(
                                         page.evaluate("navigator.clipboard.readText()"))
                                 .isEqualTo("urn:ecommerce:order:" + marty.orderTail())),
+                        expectPage(page -> assertThat(page.getByRole(
+                                        AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Copy the order id")))
+                                .hasAttribute("data-copied", "")),
                         expectNoFailedResponses());
     }
 

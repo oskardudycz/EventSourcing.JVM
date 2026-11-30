@@ -44,7 +44,7 @@ This task shows where one purchase leaves its traces, and what each tool shows o
 4. Open the sandbox warehouse (**Developer tools** › **Sandbox warehouse: stock and packages**) and click **Send** for your order.
 5. Back on the order page, wait until it shows **Completed** with the carrier "Sandbox Express".
 
-On the order page, click **Order #1** under the title: it shows your order id and your customer id, each with a **Copy** button. The end of the order id, `<customer id>-1`, is in the names of all four streams of your purchase. [Finding a purchase](../README.md#finding-a-purchase) shows how to open each tool below, with screenshots. Now find the same purchase in each tool:
+On the order page, click **Show ids**, next to **Order #1** under the title: it shows your order id and your customer id, each with a **Copy** button. The end of the order id, `<customer id>-1`, is in the names of all four streams of your purchase. [Finding a purchase](../README.md#finding-a-purchase) shows how to open each tool below, with screenshots. Now find the same purchase in each tool:
 
 - **Tempo:** open [Tempo][tempo] and run `{ span.eventdriven.stream.name = "Order-<customer id>-1" }` with your customer id. Which traces are there, and which request started each one? Where did your payment on the sandbox page and your **Send** end up?
 - **pgweb:** open [pgweb](http://localhost:8081) › **Query** › **Template** › "Events of one purchase". In its line that starts with `with`, replace `(select … limit 1)` with `(values ('<customer id>-1'))`, and press **Run Query**. Each row is one event of your cart, order, payment and shipment, from the table `messages`. In which order did the events get stored?
