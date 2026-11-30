@@ -44,7 +44,7 @@ The cart answers `412 Precondition Failed`. The command came from a person who w
 
 The order's commands come from other modules and from the provider. Those send again until it works, so the order quietly ignores what it has already handled. The rule: ignore what a machine sends again; refuse what a person decided from an old view.
 
-In the code: the `412` comes from [ApiExceptionHandler.java:25-28](../../src/main/java/io/eventdriven/ecommerce/ApiExceptionHandler.java#L25-L28). When two machines conflict, [CommandHandler.java:31](../../src/main/java/io/eventdriven/core/commands/CommandHandler.java#L31) retries the command against the new state, where it decides nothing. Exercise 5 comes back to `If-Match`.
+In the code: the `412` comes from [ApiExceptionHandler.java:26-29](../../src/main/java/io/eventdriven/ecommerce/ApiExceptionHandler.java#L26-L29). When two machines conflict, [CommandHandler.java:31](../../src/main/java/io/eventdriven/core/commands/CommandHandler.java#L31) retries the command against the new state, where it decides nothing. Exercise 5 comes back to `If-Match`.
 
 ## The ticket
 

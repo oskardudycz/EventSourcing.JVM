@@ -29,6 +29,9 @@ import org.springframework.test.context.ActiveProfiles;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import({OutsideWorld.class, RecordedEventsConfiguration.class})
 public class ShoppingCartsApiTests extends ApiE2ESpecification {
+    private static final String IF_MATCH_NEEDS_THE_VERSION =
+            "If-Match must hold the version of the cart you read, such as W/\"2\", from the cart's ETag.";
+
     @Autowired
     private ChangeablePrices prices;
 
@@ -150,10 +153,10 @@ public class ShoppingCartsApiTests extends ApiE2ESpecification {
         }
 
         @Test
-        public void removeProductItem_fails_withBadRequest_forMissingIfMatch() {
+        public void removeProductItem_fails_withPreconditionRequired_forMissingIfMatch() {
             given(cartWithTwoShoes())
                     .when(removeProductItem(customerId, shoes, 1))
-                    .then(expectError(BAD_REQUEST));
+                    .then(expectError(PRECONDITION_REQUIRED, Map.of("detail", IF_MATCH_NEEDS_THE_VERSION)));
         }
     }
 
@@ -223,15 +226,28 @@ public class ShoppingCartsApiTests extends ApiE2ESpecification {
         }
 
         @Test
-        public void checkOut_fails_withBadRequest_forMissingIfMatch() {
-            given(cartWithTwoShoes()).when(checkOut(customerId)).then(expectError(BAD_REQUEST));
+        public void checkOut_fails_withPreconditionRequired_forMissingIfMatch() {
+            given(cartWithTwoShoes())
+                    .when(checkOut(customerId))
+                    .then(
+                            expectError(PRECONDITION_REQUIRED, Map.of("detail", IF_MATCH_NEEDS_THE_VERSION)),
+                            expectNothingPublished());
+        }
+
+        @Test
+        public void checkOut_fails_withPreconditionRequired_forAnyVersionInIfMatch() {
+            given(cartWithTwoShoes())
+                    .when(checkOut(customerId, "*"))
+                    .then(
+                            expectError(PRECONDITION_REQUIRED, Map.of("detail", IF_MATCH_NEEDS_THE_VERSION)),
+                            expectNothingPublished());
         }
 
         @Test
         public void checkOut_fails_withBadRequest_forAMalformedIfMatch() {
             given(cartWithTwoShoes())
                     .when(checkOut(customerId, "\"not-a-version\""))
-                    .then(expectError(BAD_REQUEST));
+                    .then(expectError(BAD_REQUEST, Map.of("detail", IF_MATCH_NEEDS_THE_VERSION)));
         }
 
         @Test

@@ -46,7 +46,19 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Added.",
+            "headers": {
+              "ETag": {
+                "description": "The cart's version, such as W/\"2\"",
+                "style": "simple",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The product or the quantity is invalid."
           }
         },
         "x-eventcatalog-message-type": "command"
@@ -87,15 +99,43 @@
           {
             "name": "If-Match",
             "in": "header",
+            "description": "The version of the cart you read, such as W/\"2\"",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Removed.",
+            "headers": {
+              "ETag": {
+                "description": "The cart's version, such as W/\"2\"",
+                "style": "simple",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "If-Match holds no version."
+          },
+          "404": {
+            "description": "The customer has no open cart."
+          },
+          "409": {
+            "description": "The cart doesn't hold that much of the product."
+          },
+          "412": {
+            "description": "The cart has changed since the version in If-Match. Read it again."
+          },
+          "428": {
+            "description": "If-Match is missing or is *."
           }
         },
         "x-eventcatalog-message-type": "command"
@@ -120,15 +160,87 @@
           {
             "name": "If-Match",
             "in": "header",
+            "description": "The version of the cart you read, such as W/\"2\"",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
         "responses": {
           "202": {
             "description": "Accepted. The orders module places the order, and the Location header points to its status.",
+            "headers": {
+              "Location": {
+                "description": "The order's status",
+                "style": "simple",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "If-Match holds no version.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The customer has no open cart.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Prices changed. Read the cart and check out again with its new version.",
+            "headers": {
+              "ETag": {
+                "description": "The cart's version, such as W/\"2\"",
+                "style": "simple",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The cart has changed since the version in If-Match. Read it again.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match is missing or is *.",
             "content": {
               "*/*": {
                 "schema": {
@@ -171,7 +283,36 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "The cart.",
+            "headers": {
+              "ETag": {
+                "description": "The cart's version, such as W/\"2\"",
+                "style": "simple",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "No version newer than the one in If-None-Match arrived within a second.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The customer has no open cart.",
             "content": {
               "*/*": {
                 "schema": {

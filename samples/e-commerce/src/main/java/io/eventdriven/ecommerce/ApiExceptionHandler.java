@@ -1,5 +1,6 @@
 package io.eventdriven.ecommerce;
 
+import io.eventdriven.core.http.PreconditionRequiredException;
 import io.eventdriven.core.projections.ViewNotCaughtUpException;
 import io.eventdriven.ecommerce.payments.PaymentGateway;
 import java.time.Duration;
@@ -25,6 +26,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ConcurrentModificationException.class)
     ProblemDetail versionConflict(ConcurrentModificationException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_FAILED, exception.getMessage());
+    }
+
+    @ExceptionHandler(PreconditionRequiredException.class)
+    ProblemDetail versionMissing(PreconditionRequiredException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_REQUIRED, exception.getMessage());
     }
 
     @ExceptionHandler(IllegalStateException.class)
