@@ -1,8 +1,8 @@
 # Incident 02: the solution
 
-Words from the kit's list used here: [at-least-once delivery](../README.md#at-least-once-delivery), [idempotent handling](../README.md#idempotent-handling).
+Words from the kit's list used here: [at-least-once delivery](../../README.md#at-least-once-delivery), [idempotent handling](../../README.md#idempotent-handling).
 
-The customer is Noah. His case is the same as Chloe's in [exercise 3](../e03_idempotency/SOLUTION.md#2-duplicates-nobody-noticed).
+The customer is Noah. His case is the same as Chloe's in [exercise 3](../../e03_idempotency/SOLUTION.md#2-duplicates-nobody-noticed).
 
 ## What happened
 

@@ -1,8 +1,8 @@
 # Incident 03: the solution
 
-Words from the kit's list used here: [store subscription and checkpoint](../README.md#store-subscription-and-checkpoint), [revision and global position](../README.md#revision-and-global-position).
+Words from the kit's list used here: [store subscription and checkpoint](../../README.md#store-subscription-and-checkpoint), [revision and global position](../../README.md#revision-and-global-position).
 
-The customer is Olga. Her case is the same as Finn's in [exercise 4](../e04_delivery-guarantees/SOLUTION.md#4-finns-event-stops-the-order-statuses).
+The customer is Olga. Her case is the same as Finn's in [exercise 4](../../e04_delivery-guarantees/SOLUTION.md#4-finns-event-stops-the-order-statuses).
 
 ## What happened
 

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 public class WorkshopDocsTests {
     private static final Path kit = Path.of("workshop");
+    private static final Path incidents = kit.resolve("e09_incidents");
     private static final Pattern relativeLink = Pattern.compile("\\]\\((\\.{1,2}/[^)#\\s]*)(#[^)]*)?\\)");
     private static final Pattern lineAnchor = Pattern.compile("#L(\\d+)(-L(\\d+))?");
     private static final List<String> agentCalls = List.of(
@@ -55,13 +56,26 @@ public class WorkshopDocsTests {
 
     @Test
     public void everyExerciseHasItsTaskAndItsSolution() throws IOException {
-        try (var folders = Files.list(kit)) {
-            assertThat(folders.filter(Files::isDirectory))
-                    .isNotEmpty()
-                    .allSatisfy(exercise -> assertThat(
-                                    List.of(exercise.resolve("README.md"), exercise.resolve("SOLUTION.md")))
-                            .allSatisfy(file -> assertThat(file).exists()));
-        }
+        var folders = new java.util.ArrayList<>(foldersOf(kit).stream()
+                .filter(folder -> !folder.equals(incidents))
+                .toList());
+        folders.addAll(foldersOf(incidents));
+
+        assertThat(folders)
+                .isNotEmpty()
+                .allSatisfy(exercise -> assertThat(
+                                List.of(exercise.resolve("README.md"), exercise.resolve("SOLUTION.md")))
+                        .allSatisfy(file -> assertThat(file).exists()));
+    }
+
+    @Test
+    public void theIncidentsAreExerciseNineAndItsReadmeListsEachOfThem() throws IOException {
+        var readme = Files.readString(incidents.resolve("README.md"));
+
+        assertThat(readme).startsWith("# Exercise 9: Incidents");
+        assertThat(foldersOf(incidents))
+                .hasSize(6)
+                .allSatisfy(incident -> assertThat(readme).contains("(./%s/)".formatted(incident.getFileName())));
     }
 
     @Test
@@ -105,9 +119,7 @@ public class WorkshopDocsTests {
     @Test
     public void everyExerciseStartsFromTheAttendeesWorkGivesTheProblemAndLeavesTheCodeToItsSolution()
             throws IOException {
-        for (var readme : exerciseFiles("README.md").stream()
-                .filter(WorkshopDocsTests::isExercise)
-                .toList())
+        for (var readme : exerciseFiles("README.md"))
             assertThat(Files.readString(readme))
                     .as(readme.toString())
                     .containsSubsequence(
@@ -125,9 +137,7 @@ public class WorkshopDocsTests {
 
     @Test
     public void noExerciseTellsTheCallsTheAgentShouldMakeBeforeTheSolution() throws IOException {
-        for (var readme : exerciseFiles("README.md").stream()
-                .filter(WorkshopDocsTests::isExercise)
-                .toList()) {
+        for (var readme : exerciseFiles("README.md")) {
             var askTheAgent = section(Files.readString(readme), "## Ask the agent");
 
             assertThat(agentCalls)
@@ -148,6 +158,8 @@ public class WorkshopDocsTests {
     public void everyExerciseLinksTheDefinitionOfEachWordItUses() throws IOException {
         var files = new java.util.ArrayList<>(exerciseFiles("README.md"));
         files.addAll(exerciseFiles("SOLUTION.md"));
+        files.addAll(incidentFiles("README.md"));
+        files.addAll(incidentFiles("SOLUTION.md"));
 
         for (var file : files) {
             var text = Files.readString(file);
@@ -157,27 +169,23 @@ public class WorkshopDocsTests {
                 if (words.stream().anyMatch(lowerCase::contains))
                     assertThat(text)
                             .as("%s uses '%s' without linking its definition", file, words.getFirst())
-                            .contains("(../README.md#" + anchor + ")");
+                            .contains("(%s#%s)".formatted(kitReadmeFrom(file), anchor));
             });
         }
     }
 
     @Test
     public void everyIncidentHoldsOnlyItsTicketAndNamesNoExercise() throws IOException {
-        for (var readme : exerciseFiles("README.md").stream()
-                .filter(readme -> !isExercise(readme))
-                .toList())
+        for (var readme : incidentFiles("README.md"))
             assertThat(Files.readString(readme))
                     .as(readme.toString())
                     .containsSubsequence("## The ticket", "## Find out", "## Wrap up", "(./SOLUTION.md)")
-                    .doesNotContain("](../e", "Exercise", "exercise", "](../../src/");
+                    .doesNotContain("](../../e", "Exercise", "exercise", "](../../../src/");
     }
 
     @Test
     public void noIncidentReadmeNamesAnExerciseScenarioOrItsFault() throws IOException {
-        for (var readme : exerciseFiles("README.md").stream()
-                .filter(readme -> !isExercise(readme))
-                .toList()) {
+        for (var readme : incidentFiles("README.md")) {
             var incident = Scenarios.named(readme.getParent().getFileName().toString());
             var faults = incident.faults().stream()
                     .flatMap(fault -> Stream.of(fault.id(), fault.label()))
@@ -190,16 +198,24 @@ public class WorkshopDocsTests {
         }
     }
 
-    private static boolean isExercise(Path file) {
-        return file.getParent().getFileName().toString().matches("e\\d\\d_.*");
+    private static String kitReadmeFrom(Path file) {
+        return file.getParent().relativize(kit.resolve("README.md")).toString().replace('\\', '/');
     }
 
     private static List<Path> exerciseFiles(String name) throws IOException {
-        try (var folders = Files.list(kit)) {
-            return folders.filter(Files::isDirectory)
-                    .map(folder -> folder.resolve(name))
-                    .sorted()
-                    .toList();
+        return foldersOf(kit).stream()
+                .filter(folder -> !folder.equals(incidents))
+                .map(folder -> folder.resolve(name))
+                .toList();
+    }
+
+    private static List<Path> incidentFiles(String name) throws IOException {
+        return foldersOf(incidents).stream().map(folder -> folder.resolve(name)).toList();
+    }
+
+    private static List<Path> foldersOf(Path parent) throws IOException {
+        try (var folders = Files.list(parent)) {
+            return folders.filter(Files::isDirectory).sorted().toList();
         }
     }
 

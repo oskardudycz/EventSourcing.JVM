@@ -1,8 +1,8 @@
 # Incident 04: the solution
 
-Words from the kit's list used here: [store subscription and checkpoint](../README.md#store-subscription-and-checkpoint).
+Words from the kit's list used here: [store subscription and checkpoint](../../README.md#store-subscription-and-checkpoint).
 
-The customer is Pia. Her case is the slow view of [exercise 5](../e05_concurrency-and-consistency/SOLUTION.md#3-a-slow-view).
+The customer is Pia. Her case is the slow view of [exercise 5](../../e05_concurrency-and-consistency/SOLUTION.md#3-a-slow-view).
 
 ## What happened
 

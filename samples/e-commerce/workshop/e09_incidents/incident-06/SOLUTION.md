@@ -1,6 +1,6 @@
 # Incident 06: the solution
 
-Words from the kit's list used here: [store subscription and checkpoint](../README.md#store-subscription-and-checkpoint).
+Words from the kit's list used here: [store subscription and checkpoint](../../README.md#store-subscription-and-checkpoint).
 
 The customer is Lea.
 
@@ -21,7 +21,7 @@ Several store subscriptions read Lea's `OrderPaymentCaptured`, the event that sa
 - Each subscription writes to its view in the same transaction as its checkpoint. When the transaction failed, the write to the view was undone too. The second try wrote it once.
 - The revenue isn't counted by a subscription at all. The shop counts it when the order's events are stored, and a subscription's retry doesn't store them again.
 
-In the code: the view and the checkpoint share one transaction in [SubscriptionCheckpoints.java:33-45](../../src/main/java/io/eventdriven/core/subscriptions/SubscriptionCheckpoints.java#L33-L45), and the revenue is counted when events are stored, in [CommandHandler.java:142](../../src/main/java/io/eventdriven/core/commands/CommandHandler.java#L142) and [OrderMetrics.java](../../src/main/java/io/eventdriven/ecommerce/orders/OrderMetrics.java#L25). The sample's README explains it in [Seeing what happens: traces, metrics and logs](../../README.md#seeing-what-happens-traces-metrics-and-logs).
+In the code: the view and the checkpoint share one transaction in [SubscriptionCheckpoints.java:33-45](../../../src/main/java/io/eventdriven/core/subscriptions/SubscriptionCheckpoints.java#L33-L45), and the revenue is counted when events are stored, in [CommandHandler.java:142](../../../src/main/java/io/eventdriven/core/commands/CommandHandler.java#L142) and [OrderMetrics.java](../../../src/main/java/io/eventdriven/ecommerce/orders/OrderMetrics.java#L25). The sample's README explains it in [Seeing what happens: traces, metrics and logs](../../../README.md#seeing-what-happens-traces-metrics-and-logs).
 
 ## Asking the agent
 
