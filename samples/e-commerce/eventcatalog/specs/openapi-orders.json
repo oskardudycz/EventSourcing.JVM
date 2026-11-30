@@ -227,7 +227,7 @@
             }
           },
           "404": {
-            "description": "The customer has no such order.",
+            "description": "The customer has no such order yet. Right after a checkout, the order may still be on its way: ask again for a few seconds.",
             "content": {
               "*/*": {
                 "schema": {
