@@ -2,7 +2,7 @@
 
 Words from the kit's list used here: [our facts and their rumours](../README.md#our-facts-and-their-rumours), [summary event](../README.md#summary-event), [revision and global position](../README.md#revision-and-global-position), [queue order and processing order](../README.md#queue-order-and-processing-order), [causally related messages](../README.md#causally-related-messages), [grouping key](../README.md#grouping-key), [dead letter](../README.md#dead-letter), [predictable ids](../README.md#predictable-ids), [store subscription and checkpoint](../README.md#store-subscription-and-checkpoint).
 
-## 1. Gaby's answers in the reverse order
+## 1. Gaby's payment and stock answers
 
 **What you find**
 
@@ -27,7 +27,7 @@ Read more: [Dealing with Race Conditions in Event-Driven Architecture with Read 
 
 **What you find**
 
-- `OrderCanceled` says `paymentStatus` `NotAuthorized`: when Hugo canceled, the payment hadn't been authorized yet. It also says `shipmentStatus` `NotReserved`, so the order releases the stock right after, with `OrderStockReleaseRequested`, as in Ivy's case in task 3.
+- `OrderCanceled` says `paymentStatus` `NotAuthorized`: when Hugo canceled, the payment hadn't been authorized yet. It also says `shipmentStatus` `NotReserved`: the stock was reserved, but its answer hadn't reached the order yet. When it arrives, right after the cancel, the order releases the stock with `OrderStockReleaseRequested`, appended by `RecordOrderStockReservation`, as in Ivy's case in task 3.
 - Then the authorization arrives. The orders module handles `RecordOrderPaymentAuthorization` for the canceled order and records `OrderPaymentReleaseRequested`, which turns into the command `CancelPayment`.
 - Hugo's payment stream has the authorization, followed by the cancel. The sandbox payment page shows the checkout session Hugo paid on, then `cancel`.
 - No money is held for Hugo, and **Money lost** doesn't fire.
@@ -81,7 +81,7 @@ Read more: [Internal and external events, or how to design event-driven API](htt
 - `stream_position` starts at 0 and goes 0, 1, 2, and so on, without gaps, within one stream.
 - `global_position` grows across all streams, so within one stream it skips the numbers of other streams' events.
 - `processor_checkpoints` keeps two numbers for each subscription: `last_processed_transaction_id` and `last_processed_position`.
-- Some `global_position` numbers belong to no event. Each is a number that a transaction took and then rolled back. In this scenario, a write fails once a minute on purpose, as failed writes do in production. A sequence doesn't give a number back when a transaction rolls back.
+- Some `global_position` numbers belong to no event. Each is a number that a transaction took and then rolled back. In this scenario, a write fails once a minute on purpose, as failed writes do in production. A sequence doesn't give a number back when a transaction rolls back. No tool shows that write: it takes its number and rolls back without a span or a log line, so the gaps are the only trace of it, about a minute apart.
 
 **Why**
 
@@ -121,6 +121,7 @@ Read more: [Requeuing Roulette in Event-Driven Architecture and Messaging](https
 
 - **Switch off:** Igor's shipment ends as `Delivered`, about 30 seconds late. Handling his `ConfirmPackageSent` is slow, and `shipments-internal` has one consumer, so every message behind it waits. The queue's depth on RabbitMQ, or the consumer lag of `shipments-internal` in Kafbat UI, goes up for that time. On RabbitMQ the waiting messages show as **Unacked**, not **Ready**: the one consumer has already taken them, and handles them one by one. As the grouping article puts it: "A slow task in one group delays all subsequent tasks in that group."
 - **Switch on, RabbitMQ:** the second consumer takes `DeliverPackage` while the first is still busy with `ConfirmPackageSent`. In Tempo, `handle ConfirmPackageSent` starts first but takes about 30 seconds, and `handle DeliverPackage` starts a few milliseconds later and ends inside it. So the delivery is decided first, with `eventdriven.stream.version.before` equal to `.after`: nothing was stored. The warehouse page says the package was delivered, but Igor's shipment stream ends with `PackageWasSent`. Loki and the alerts show nothing: the delivery was lost without an error. The other shipments no longer wait.
+- The order page and `order_status` say the same for every one of Igor's orders, delivered or not: `Completed`, with the shipment `Sent`. The orders module doesn't follow the delivery. Only his shipment stream and the warehouse page tell the two apart.
 - **Switch on, Kafka:** each consumer group has two members, and each reads its own partitions. All the messages of one key go to one partition, and one member reads them, in order: an order's messages have a key such as `ecommerce.order.<order id>`, and Igor's two messages have his shipment's. So Igor's shipment ends as `Delivered`; only his partition waits.
 
 **Why**
