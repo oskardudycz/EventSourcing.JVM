@@ -28,6 +28,8 @@ docker compose --profile otel up -d
 
 Without a JDK, work with someone in your group who has one.
 
+Gradle doesn't run a test again when nothing changed since it last passed. If you ran one before Grafana was up, add `--rerun` to the command to run it again.
+
 ## Tasks
 
 ### 1. A test that checks the trace
@@ -85,7 +87,7 @@ This task is about testing the telemetry of a purchase made the way a customer m
 <details>
 <summary>Hint</summary>
 
-Read the test's `then` part, and the screenshots it saves.
+Read the test's `then` part, and the screenshots it saves in `build/screenshots`.
 
 </details>
 
