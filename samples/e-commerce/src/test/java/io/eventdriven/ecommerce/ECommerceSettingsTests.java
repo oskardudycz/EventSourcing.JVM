@@ -95,7 +95,7 @@ public class ECommerceSettingsTests {
                 "messaging.bus | kafak | in-memory, kafka, rabbitmq",
                 "eventstore.type | kurentdb | in-memory, kurrentdb, postgresql",
                 "projections.database | mysql | h2, postgresql",
-                "workshop.scenario | observabilty | tools, observability, idempotency, delivery-guarantees, concurrency-and-consistency, ordering, compensation-and-deadlines, tests, incident-01, incident-02, incident-03, incident-04, incident-05, incident-06"
+                "workshop.scenario | observabilty | tools, integration, observability, idempotency, delivery-guarantees, concurrency-and-consistency, ordering, compensation-and-deadlines, tests, incident-01, incident-02, incident-03, incident-04, incident-05, incident-06"
             })
     public void startFailsNamingTheSettingAndItsAllowedValues(String setting, String value, String allowedValues) {
         var application = new SpringApplicationBuilder(Application.class)
