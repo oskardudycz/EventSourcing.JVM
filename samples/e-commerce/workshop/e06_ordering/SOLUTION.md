@@ -27,7 +27,7 @@ Read more: [Dealing with Race Conditions in Event-Driven Architecture with Read 
 
 **What you find**
 
-- `OrderCanceled` says `paymentStatus` `NotAuthorized`: when Hugo canceled, the payment hadn't been authorized yet.
+- `OrderCanceled` says `paymentStatus` `NotAuthorized`: when Hugo canceled, the payment hadn't been authorized yet. It also says `shipmentStatus` `NotReserved`, so the order releases the stock right after, with `OrderStockReleaseRequested`, as in Ivy's case in task 3.
 - Then the authorization arrives. The orders module handles `RecordOrderPaymentAuthorization` for the canceled order and records `OrderPaymentReleaseRequested`, which turns into the command `CancelPayment`.
 - Hugo's payment stream has the authorization, followed by the cancel. The sandbox payment page shows the checkout session Hugo paid on, then `cancel`.
 - No money is held for Hugo, and **Money lost** doesn't fire.
@@ -119,8 +119,8 @@ Read more: [Requeuing Roulette in Event-Driven Architecture and Messaging](https
 
 **What you find**
 
-- **Switch off:** Igor's shipment ends as `Delivered`, about 30 seconds late. Handling his `ConfirmPackageSent` is slow, and `shipments-internal` has one consumer, so every message behind it waits. The queue's depth on RabbitMQ, or the consumer lag of `shipments-internal` in Kafbat UI, goes up for that time. As the grouping article puts it: "A slow task in one group delays all subsequent tasks in that group."
-- **Switch on, RabbitMQ:** the second consumer takes `DeliverPackage` while the first is still busy with `ConfirmPackageSent`. Tempo shows `handle DeliverPackage` first, with `eventdriven.stream.version.before` equal to `.after`: nothing was stored. The warehouse page says the package was delivered, but Igor's shipment stream ends with `PackageWasSent`. Loki and the alerts show nothing: the delivery was lost without an error. The other shipments no longer wait.
+- **Switch off:** Igor's shipment ends as `Delivered`, about 30 seconds late. Handling his `ConfirmPackageSent` is slow, and `shipments-internal` has one consumer, so every message behind it waits. The queue's depth on RabbitMQ, or the consumer lag of `shipments-internal` in Kafbat UI, goes up for that time. On RabbitMQ the waiting messages show as **Unacked**, not **Ready**: the one consumer has already taken them, and handles them one by one. As the grouping article puts it: "A slow task in one group delays all subsequent tasks in that group."
+- **Switch on, RabbitMQ:** the second consumer takes `DeliverPackage` while the first is still busy with `ConfirmPackageSent`. In Tempo, `handle ConfirmPackageSent` starts first but takes about 30 seconds, and `handle DeliverPackage` starts a few milliseconds later and ends inside it. So the delivery is decided first, with `eventdriven.stream.version.before` equal to `.after`: nothing was stored. The warehouse page says the package was delivered, but Igor's shipment stream ends with `PackageWasSent`. Loki and the alerts show nothing: the delivery was lost without an error. The other shipments no longer wait.
 - **Switch on, Kafka:** each consumer group has two members, and each reads its own partitions. All the messages of one key go to one partition, and one member reads them, in order: an order's messages have a key such as `ecommerce.order.<order id>`, and Igor's two messages have his shipment's. So Igor's shipment ends as `Delivered`; only his partition waits.
 
 **Why**
