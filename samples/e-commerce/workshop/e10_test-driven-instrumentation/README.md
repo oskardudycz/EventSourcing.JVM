@@ -1,4 +1,4 @@
-# Exercise 10: Tests
+# Exercise 10: Test-driven instrumentation
 
 ## From your own work
 
@@ -57,7 +57,7 @@ This task is about checks that look at the same flow from different sides.
 1. Run the test that removes `traceparent` from the payment answers, as happened to Ben's:
 
    ```shell
-   ./gradlew test --tests 'io.eventdriven.ecommerce.workshop.TestsExerciseTests'
+   ./gradlew test --tests 'io.eventdriven.ecommerce.workshop.TestDrivenInstrumentationExerciseTests'
    ```
 
 2. Read the test. Which of `expectTrace`, `expectCorrelatedTrace` and `expectCausation` does it expect to fail, and which to pass?
