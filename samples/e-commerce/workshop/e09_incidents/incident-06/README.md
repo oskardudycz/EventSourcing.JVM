@@ -27,7 +27,7 @@ Start from the symptom, as [Working on an incident](../../README.md#working-on-a
 
    > Did the database errors this morning make us count some revenue twice? One of the customers who bought then is `f098c4f2-63e1-4f74-b214-bc8075a635b9`. Answer from evidence.
 
-3. Put both answers next to what you found. Which claims were wrong, or had nothing behind them? What could the agent answer only once it could read the stored events, the checkpoints or the broker?
+3. Put both answers next to what you found. Which claims were wrong, or had nothing behind them? Did it say when or for whom it happened, and what shows that? What could the agent answer only once it could read the stored events, the checkpoints or the broker?
 
 ## Wrap up
 

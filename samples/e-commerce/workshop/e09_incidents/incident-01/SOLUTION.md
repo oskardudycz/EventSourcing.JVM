@@ -12,10 +12,10 @@ The shop also puts its own ids on every message: the correlation id and the caus
 
 ## How you can see it
 
-- **Tempo:** Mia's purchase has two more traces than a normal purchase. Each extra trace starts where the orders module took `PaymentAuthorized` or `PaymentCaptured` from the broker, and that first span has no parent. In a normal purchase, the same span sits under the span that published the message.
-- **Kafbat UI:** Mia's messages on `payments-responses` have no `traceparent` header. Other customers' messages have it. Mia's messages still have `messageId`, the `correlationId`, `causationId` and `customerId` headers, and `baggage`, which holds the same three ids.
+- **Tempo:** Mia's purchase has two more traces than a normal purchase. Each extra trace starts where the orders module took `PaymentAuthorized` or `PaymentCaptured` from the broker, on its queue `orders-payments-responses`, and that first span has no parent. In a normal purchase, the same span sits under the span that published the message.
+- **Kafbat UI:** Mia's messages on `payments-responses`, and their copies on the queue's topic `orders-payments-responses`, have no `traceparent` header. Other customers' messages have it. Mia's messages still have `messageId`, the `correlationId`, `causationId` and `customerId` headers, and `baggage`, which holds the same three ids.
 - **RabbitMQ:** the broker deletes a message once it is consumed, so you can't read the headers afterwards. In Tempo, the spans that took Mia's answers from the queue have no parent, which shows the same thing.
-- **pgweb:** Mia's events still share their correlation ids, and each causation id points to the message that caused it.
+- **pgweb:** Mia's events still share their correlation ids, and each causation id points to the message that caused it: an event, which pgweb shows, or a command, whose id is only on its span.
 
 ## Does anything need to change?
 
@@ -33,7 +33,7 @@ With all four servers, the agent can also read Mia's messages on Kafka with the 
 
 Check its answers against these facts:
 
-- The break isn't the `checkout-session` request. Every HTTP request starts a new trace and a new correlation id, so the trace of the cart's checkout always ends at `AuthorizePayment`. The two extra traces start at `orders-payments-responses process`, with no parent.
+- The break isn't the `checkout-session` request. Every HTTP request starts a new trace and a new correlation id, so the cart's checkout and **Pay now** always have a trace each, and the provider's answer joins the trace of **Pay now**. The two extra traces start at `orders-payments-responses process`, with no parent.
 - The missing header is `traceparent`. `messageId` and `baggage` are still on Mia's messages.
 - The purchase completed: the payment stream has `PaymentCaptured`, which is the charge.
 - On RabbitMQ, nothing shows the headers afterwards, so an answer that names the missing header there has nothing behind it.

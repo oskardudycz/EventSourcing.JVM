@@ -27,7 +27,7 @@ Start from the symptom, as [Working on an incident](../../README.md#working-on-a
 
    > Was this customer charged twice? The customer is `fcdeb9f9-aa91-4343-b793-0c987cc76263`. Answer from evidence.
 
-3. Put both answers next to what you found. Which claims were wrong, or had nothing behind them? What could the agent answer only once it could read the stored events, the checkpoints or the broker?
+3. Put both answers next to what you found. Which claims were wrong, or had nothing behind them? Did it say when or for whom it happened, and what shows that? What could the agent answer only once it could read the stored events, the checkpoints or the broker?
 
 ## Wrap up
 

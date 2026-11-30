@@ -27,7 +27,7 @@ Start from the symptom, as [Working on an incident](../../README.md#working-on-a
 
    > Why did this customer's package leave the warehouse without us getting the money? The customer is `9c16a4bd-9c50-46da-8269-03392c1112a4`. Answer from evidence.
 
-3. Put both answers next to what you found. Which claims were wrong, or had nothing behind them? What could the agent answer only once it could read the stored events, the checkpoints or the broker?
+3. Put both answers next to what you found. Which claims were wrong, or had nothing behind them? Did it say when or for whom it happened, and what shows that? What could the agent answer only once it could read the stored events, the checkpoints or the broker?
 
 ## Wrap up
 
