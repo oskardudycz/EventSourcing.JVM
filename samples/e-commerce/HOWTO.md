@@ -18,6 +18,7 @@ This guide takes you through one purchase in the sample shop, step by step. Afte
   - [10. Browse the catalog in EventCatalog](#10-browse-the-catalog-in-eventcatalog)
   - [11. Look at the purchase in Grafana](#11-look-at-the-purchase-in-grafana)
   - [12. Run the tests](#12-run-the-tests)
+  - [13. Check what the agents answer in an exercise](#13-check-what-the-agents-answer-in-an-exercise)
 
 ## What you need
 
@@ -336,3 +337,16 @@ The screenshots in this guide come from the same tests. To take them again:
 ```shell
 ./gradlew howToScreenshots eventCatalogScreenshots
 ```
+
+## 13. Check what the agents answer in an exercise
+
+For trainers: before a workshop, or after changing an exercise, check what Claude Code and Codex answer to its "Ask the agent" questions against a running workshop. In Claude Code or OpenCode, opened in this folder, run:
+
+```text
+/check-exercise e02_integration
+```
+
+The command starts the exercise's scenario in its own Compose project, `workshop-check`, on fresh volumes, so your own data stays as it is. It asks both agents the README's questions word for word, each with only the agent config this folder ships, lists every MCP call behind each answer, and checks each claim against the running workshop and the exercise's `SOLUTION.md`. For a new or changed exercise, it also lets Claude Code play an attendee who does the tasks without a browser and reports where the README gave the answer away, left it guessing or linked the wrong line. A wrong answer becomes a "Check its answer against this fact" line in the solution; a question the agents can't answer becomes a fix in the README or in `AGENTS.md`.
+
+The command never starts on its own: the model can't call it, only you can. Its scripts are in [.agents/check-exercise](./.agents/check-exercise/), and you can run them directly, such as `node .agents/check-exercise/ask.ts e02_integration --customer <customer id>`. Codex has no project commands, so the scripts ask it from the command line. Run their tests with `node --test .agents/check-exercise/*.spec.ts`.
+
