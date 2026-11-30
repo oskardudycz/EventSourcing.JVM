@@ -51,7 +51,7 @@ Each exercise has the same parts:
 
 ### Working on an incident
 
-An incident has only a ticket: a symptom, a customer and a question, with no tasks and no hints. Work from the symptom inward. Find the customer's purchase in the traces, narrow it down with what the spans carry, and look at the stored events and the broker where the traces stop. Compare it with another customer's purchase from the same time, so you know what a normal one looks like. Before you answer, check whether it's this customer only or others too. [When Logs and metrics are not enough](https://event-driven.io/en/when-logs-and-metrics-arent-enough/) walks through the same steps for a call at 2 a.m.
+An incident has only a ticket: a symptom, a customer and a question, with no tasks and no hints. Work from the symptom inward. Find the customer's purchase in the traces, narrow it down with what the spans carry, and look at the stored events and the broker where the traces stop. Compare it with another customer's purchase from the same time, so you know what a normal one looks like. Before you answer, check whether it's this customer only or others too, and which alerts fire and whether they follow from the same cause. Your own requests to a customer's pages show up in the traces and logs under that customer, for you and for the agent, so don't count them as evidence. [When Logs and metrics are not enough](https://event-driven.io/en/when-logs-and-metrics-arent-enough/) walks through the same steps for a call at 2 a.m.
 
 ## What you need
 
@@ -142,7 +142,7 @@ If you changed a port with its variable, for example `GRAFANA_MCP_PORT`, change 
 
 ## Named customers
 
-A scenario's faults hit only its named customers. Each exercise lists its named customers with their ids, which are the same on every machine, and when the shopper plays them after it starts. Everybody else, you included, shops normally. A customer's first order is `urn:ecommerce:order:<customer id>-1`, its payment `urn:ecommerce:payment:<customer id>-1` and its shipment `urn:ecommerce:shipment:<customer id>-1`. Their streams in the event store are `Order-<customer id>-1`, `Payment-<customer id>-1` and `Shipment-<customer id>-1`. A customer who buys again gets `-2`, `-3` and so on.
+A scenario's faults hit only its named customers. Each exercise lists its named customers with their ids, which are the same on every machine, and when the shopper plays them after it starts. Everybody else, you included, shops normally. A customer's first order is `urn:ecommerce:order:<customer id>-1`, its payment `urn:ecommerce:payment:<customer id>-1` and its shipment `urn:ecommerce:shipment:<customer id>-1`. Their streams in the event store are `Order-<customer id>-1`, `Payment-<customer id>-1` and `Shipment-<customer id>-1`. A customer who buys again gets `-2`, `-3` and so on. In the paths of the shop and the web API, an order is `<customer id>-1`, without `urn:ecommerce:order:`, for example `/customers/<customer id>/orders/<customer id>-1`.
 
 Your own customer id is in the shop's address after you log in, for example `/shop/customers/<your customer id>/products`. Each login gets a new random id.
 
@@ -176,7 +176,7 @@ The outbox pattern stores the state change and the message to publish in one tra
 
 ### Store subscription and checkpoint
 
-A store subscription is a named reader of the event store, such as `order-statuses` or `payments-external`. Its *checkpoint* in `processor_checkpoints` says how far it got. Read [Checkpointing the message processing](https://event-driven.io/en/checkpointing_message_processing/).
+A store subscription is a named reader of the event store, such as `order-statuses` or `payments-external`. Its *checkpoint* in `processor_checkpoints` says how far it got. Some subscriptions keep a *view* up to date: a table that the pages and the web API read, such as `order_status` behind an order's page and `customer_order` behind a customer's list of orders. The logs, the metrics and the checkpoints name a subscription, `order-statuses`; its spans name the class that does the work, `OrderStatuses`. Read [Checkpointing the message processing](https://event-driven.io/en/checkpointing_message_processing/).
 
 ### Dead letter
 
