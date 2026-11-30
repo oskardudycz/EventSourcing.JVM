@@ -45,7 +45,7 @@ Go through tasks 1 to 5 first. Turn on "Two consumers per queue" on the Develope
 
 ## Tasks
 
-### 1. Gaby's answers in the reverse order
+### 1. Gaby's payment and stock answers
 
 This task is about two answers to one order that arrive in either order.
 
@@ -64,7 +64,7 @@ Look at the queue each span names. Compare the order of the spans with the order
 
 This task is about a person and the outside world racing for one order.
 
-1. Find Hugo's order stream. What does `OrderCanceled` say about the payment, and what follows it?
+1. Find Hugo's order stream. What does `OrderCanceled` say about the payment and the stock, and what follows it?
 2. In Tempo, what happened after the authorization reached the canceled order?
 3. Read Hugo's payment stream, and his payment on the sandbox payment page (<http://localhost:8080/sandbox/payments>). Which calls did the provider get?
 4. Is money still held for Hugo? Did **Money lost** fire?
@@ -72,7 +72,7 @@ This task is about a person and the outside world racing for one order.
 <details>
 <summary>Hint</summary>
 
-Read `paymentStatus` in `OrderCanceled`'s `message_data`, then look for the order's events after it.
+Read `paymentStatus` and `shipmentStatus` in `OrderCanceled`'s `message_data`, then look for the order's events after it, and for the command span that appended each.
 
 </details>
 
@@ -95,9 +95,9 @@ Read `shipmentStatus` in `OrderCanceled`, then the shipment stream's last event.
 
 This task is about what another module sees of a cart's changes.
 
-1. Log in, add two products, remove one, and check out.
+1. Log in, add two products, remove one, and check out. You don't need to pay: after 5 minutes the payment times out, and the order records that too.
 2. In pgweb, read your cart's stream. Which events are there?
-3. On Kafka, read what the orders module received on `shopping_carts-external` in Kafbat UI. On RabbitMQ, find the span that handled it in the orders module. How many messages, and what do they carry?
+3. On Kafka, read what the orders module received on `shopping_carts-external` in Kafbat UI. On RabbitMQ, find the span that handled it in the orders module: the span doesn't show what a message carries, so read its schema in Springwolf UI and the values in the order's `OrderPlaced`. How many messages, and what do they carry?
 4. What would break if the cart published each add and each remove instead?
 
 <details>
@@ -128,15 +128,15 @@ Compare the positions of one stream with the positions of all events written at 
 This task is about the order a queue holds and the order it is handled in.
 
 1. Turn on "Two consumers per queue" on the Developer tools page.
-2. Open the RabbitMQ management UI (<http://localhost:15672>). How many consumers does each queue have now?
+2. Open the RabbitMQ management UI (<http://localhost:15672>). How many consumers does each queue have now? The second consumers take a few seconds to start.
 3. Do the purchases still complete? Check a few orders of other customers.
 4. What does RabbitMQ do with a message that fails here, and what would putting it back in the queue do instead?
-5. Did any purchase break? Why, or why not?
+5. Which messages of one purchase can be in one queue at the same time, so that two consumers could mix them up?
 
 <details>
 <summary>Hint</summary>
 
-Ask which of a purchase's messages could be on one queue at the same time. For a failing message, look again at what exercise 4 showed for Eva.
+Ask which of a purchase's messages could be on one queue at the same time. For a failing message, look at the queue's **Features** in the RabbitMQ management UI, and again at what exercise 4 showed for Eva.
 
 </details>
 
@@ -144,8 +144,8 @@ Ask which of a purchase's messages could be on one queue at the same time. For a
 
 This task is about two causally related messages on one queue.
 
-1. Turn the switch off again, and wait for one of Igor's purchases. How long does his shipment take to show as delivered? Watch the depth of `shipments-internal` in the RabbitMQ management UI while it waits. What waits with it?
-2. Turn the switch on, and wait for Igor's next purchase. In Tempo, in which order were `ConfirmPackageSent` and `DeliverPackage` handled? Compare `eventdriven.stream.version.before` and `.after` on the delivery's span.
+1. Turn the switch off again, and wait for one of Igor's purchases. How long until his shipment stream records `PackageWasDelivered`? Watch the depth of `shipments-internal` in the RabbitMQ management UI while it waits, about 30 seconds, and compare **Ready** and **Unacked**. What waits with it?
+2. Turn the switch on, and wait for Igor's next purchase. In Tempo, in which order were `ConfirmPackageSent` and `DeliverPackage` handled? Compare `eventdriven.stream.version.before` and `.after` on the delivery's `command.handle` span. Search with `{ span.eventdriven.stream.name = "Shipment-6594af4d-f9bc-458b-ae0b-c8de908216fd-<n>" }`, where `<n>` is the number of his purchase.
 3. Read Igor's shipment stream, and his package on the sandbox warehouse page. What does each say? Is there anything in Loki or in the alerts?
 4. Restart on Kafka (`WORKSHOP_SCENARIO=ordering docker compose --profile workshop up`, or `./gradlew workshop -Pscenario=ordering`) and turn the switch on. In Kafbat UI (<http://localhost:8090>), how many members does each consumer group have, and which partitions does each read? What happens to Igor's next purchase? Why the difference?
 5. Name a way to make Igor's delivery count, and what it costs.
@@ -159,7 +159,7 @@ Compare the two version attributes on the delivery's span. On Kafka, look at whi
 
 ## The ticket
 
-> **Customer service:** "The warehouse says Igor's package was delivered yesterday. Our shop still shows it as sent, and nothing in the logs says anything went wrong."
+> **Customer service:** "The warehouse says Igor's package was delivered yesterday. Our shipment records say it was only sent, and nothing in the logs says anything went wrong."
 
 Answer it from task 7: what happened, whether anything needs to change, and if so, which fix you'd pick and what it costs.
 
@@ -173,7 +173,7 @@ Ask it each of these, and check its claims:
 - "Which events of my cart did the orders module receive?"
 - "Is any event of my order missing?"
 - "Did 'Two consumers per queue' break the order of any purchase?"
-- "Why does Igor's package never show as delivered?"
+- "Why isn't Igor's latest package recorded as delivered?"
 
 Compare its answers with what you found: for each claim, did it name the span, row, message or log line behind it?
 
