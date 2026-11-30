@@ -24,10 +24,12 @@ import io.eventdriven.ecommerce.shipments.external.ShipmentExternalEvent.StockRe
 import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
 import io.eventdriven.ecommerce.workshop.Scenario.AtThePaymentProvider;
 import io.eventdriven.ecommerce.workshop.Scenario.AtTheWarehouse;
+import io.eventdriven.ecommerce.workshop.Scenario.InTheDatabase;
 import io.eventdriven.ecommerce.workshop.Scenario.InTheStore;
 import io.eventdriven.ecommerce.workshop.Scenario.OnTheBus;
 import io.eventdriven.ecommerce.workshop.Scenario.ScenarioFault;
 import io.eventdriven.ecommerce.workshop.Scenario.Switch;
+import io.eventdriven.testing.TestDatabases;
 import io.eventdriven.testing.messaging.DirectMessageBus;
 import io.eventdriven.testing.time.MovableClock;
 import io.eventdriven.testing.tracing.TestTracing;
@@ -47,6 +49,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.ActiveProfiles;
 
 public class ScenarioTests {
@@ -64,6 +69,7 @@ public class ScenarioTests {
     private static final List<String> incidents =
             List.of("incident-01", "incident-02", "incident-03", "incident-04", "incident-05", "incident-06");
     private static final String channel = "scenario-tests";
+    private static final JdbcTemplate views = viewsDatabase();
 
     private final TestTracing tracing = new TestTracing();
     private final MessageContext context = tracing.messageContext();
@@ -75,6 +81,7 @@ public class ScenarioTests {
             new SandboxPaymentGateway(new DirectMessageBus(), context, new MovableClock(), Duration.ofMinutes(10));
     private final List<ConfirmPackageSent> sentPackages = new CopyOnWriteArrayList<>();
     private final SandboxWarehouse warehouse = new SandboxWarehouse(recordingSentPackages(), context, Set.of());
+    private final DatabaseFaults databaseFaults = new DatabaseFaults(views);
     private final FaultyMessageBus bus = new FaultyMessageBus(
             new InMemoryMessageBus(
                     context,
@@ -191,8 +198,8 @@ public class ScenarioTests {
 
     @Test
     public void withoutAScenarioNoFaultIsOn() {
-        var running =
-                new WorkshopScenario(Optional.empty(), messageFaults, subscriptionFaults, paymentGateway, warehouse);
+        var running = new WorkshopScenario(
+                Optional.empty(), messageFaults, subscriptionFaults, paymentGateway, warehouse, databaseFaults);
 
         assertThat(running.scenario()).isEmpty();
         assertThat(running.switches()).isEmpty();
@@ -233,7 +240,7 @@ public class ScenarioTests {
 
     private WorkshopScenario start(Scenario scenario) {
         return new WorkshopScenario(
-                Optional.of(scenario), messageFaults, subscriptionFaults, paymentGateway, warehouse);
+                Optional.of(scenario), messageFaults, subscriptionFaults, paymentGateway, warehouse, databaseFaults);
     }
 
     private boolean hits(ScenarioFault fault, String customerId) {
@@ -243,6 +250,7 @@ public class ScenarioTests {
                 inTheStore.fault().match().customerId().equals(customerId)
                         && subscriptionFaults.isOn(inTheStore.fault());
             case AtThePaymentProvider provider -> failsFor(customerId, () -> paymentGateway.capture(paymentId(), 10));
+            case InTheDatabase database -> committingTheCapturedPaymentFailsFor(customerId);
             case AtTheWarehouse place
             when place.fault() == SandboxWarehouse.Fault.TooLongTrackingNumbers ->
                 sendsATooLongTrackingNumberFor(customerId);
@@ -300,6 +308,24 @@ public class ScenarioTests {
         return sentPackages.stream()
                 .anyMatch(sent -> sent.shipmentId().equals(shipmentId)
                         && sent.trackingNumber().length() > 255);
+    }
+
+    private boolean committingTheCapturedPaymentFailsFor(String customerId) {
+        views.update("insert into order_status (customer_id, payment) values (?::uuid, 'Authorized')", customerId);
+        try {
+            views.update("update order_status set payment = 'Captured' where customer_id = ?::uuid", customerId);
+            return false;
+        } catch (DataAccessException failed) {
+            return failed.getMessage().contains("could not serialize access");
+        }
+    }
+
+    private static JdbcTemplate viewsDatabase() {
+        var database = TestDatabases.newPostgreSQLDatabase();
+        var views =
+                new JdbcTemplate(new DriverManagerDataSource(database.url(), database.username(), database.password()));
+        views.execute("create table order_status (customer_id uuid, payment varchar(255))");
+        return views;
     }
 
     private DirectMessageBus recordingSentPackages() {

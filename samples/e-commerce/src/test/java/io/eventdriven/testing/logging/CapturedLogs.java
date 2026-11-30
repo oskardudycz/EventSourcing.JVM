@@ -13,6 +13,7 @@ import org.apache.logging.log4j.core.config.Property;
 
 public final class CapturedLogs implements AutoCloseable {
     private final List<String> messages = new CopyOnWriteArrayList<>();
+    private final List<Throwable> errors = new CopyOnWriteArrayList<>();
     private final LoggerContext context;
     private final LoggerConfig loggerConfig;
     private final LoggerConfig ownLoggerConfig;
@@ -50,8 +51,9 @@ public final class CapturedLogs implements AutoCloseable {
         appender = new AbstractAppender("capture-" + UUID.randomUUID(), null, null, true, Property.EMPTY_ARRAY) {
             @Override
             public void append(LogEvent event) {
-                if (event.getLoggerName().startsWith(loggerName))
-                    messages.add(event.getMessage().getFormattedMessage());
+                if (!event.getLoggerName().startsWith(loggerName)) return;
+                messages.add(event.getMessage().getFormattedMessage());
+                if (event.getThrown() != null) errors.add(event.getThrown());
             }
         };
         appender.start();
@@ -61,6 +63,10 @@ public final class CapturedLogs implements AutoCloseable {
 
     public List<String> messages() {
         return messages;
+    }
+
+    public List<Throwable> errors() {
+        return errors;
     }
 
     @Override

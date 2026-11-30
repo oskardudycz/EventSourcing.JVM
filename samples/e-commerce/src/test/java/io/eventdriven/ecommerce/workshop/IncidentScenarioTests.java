@@ -8,11 +8,11 @@ import static org.awaitility.Awaitility.await;
 import static org.springframework.http.HttpStatus.OK;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 
-import io.eventdriven.core.eventstore.faults.SubscriptionFaults;
-import io.eventdriven.ecommerce.orders.OrderEvent.OrderPaymentCaptured;
 import io.eventdriven.testing.TestDatabases;
 import io.eventdriven.testing.logging.CapturedLogs;
 import io.eventdriven.testing.messaging.kafka.KafkaTopics;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
@@ -191,9 +191,6 @@ public abstract class IncidentScenarioTests {
     public abstract static class Incident06 extends IncidentSpecification {
         private final TestStep workshopRuns = theWorkshopRuns("incident-06");
 
-        @Autowired
-        private SubscriptionFaults subscriptionFaults;
-
         @Test
         public void leasRevenueIsCountedOnce() {
             var leasPurchase = purchaseOf(customer("incident-06"));
@@ -207,7 +204,7 @@ public abstract class IncidentScenarioTests {
         }
 
         @Test
-        public void everyViewOfLeasOrderIsRightAndEveryCheckpointMovedPastHerEvent() {
+        public void leasOrderStatusIsRightAndTheOrderStatusesMovedPastHerCapture() {
             var leasPurchase = purchaseOf(customer("incident-06"));
 
             given(scenario(workshopRuns, leasPurchase.paid()))
@@ -228,30 +225,39 @@ public abstract class IncidentScenarioTests {
                                 .longValue();
                         assertThat(stored(
                                         "select processor_id from processor_checkpoints"
-                                                + " where processor_id = any(?) and last_processed_position < ?",
-                                        (Object) subscriptionFaults
-                                                .subscriptionsHandling(OrderPaymentCaptured.class)
-                                                .toArray(String[]::new),
+                                                + " where processor_id = 'order-statuses' and last_processed_position < ?",
                                         captured))
                                 .isEmpty();
                     });
         }
 
         @Test
-        public void eachSubscriptionLogsItsErrorAndItsRestart() {
+        public void theOrderStatusesFailOnceWithPostgreSQLsSerializationFailureAndContinue() {
             var leasPurchase = purchaseOf(customer("incident-06"));
 
             try (var logs = new CapturedLogs(subscriptionLogger)) {
                 given(scenario(workshopRuns, leasPurchase.paid()))
                         .when(sendPackage(leasPurchase.orderId()))
-                        .then(outcome -> assertThat(
-                                        subscriptionFaults.subscriptionsHandling(OrderPaymentCaptured.class))
-                                .isNotEmpty()
-                                .allSatisfy(subscription -> assertThat(logs.messages())
-                                        .anyMatch(message -> message.startsWith(
-                                                "Subscription '%s' failed; it continues from its checkpoint"
-                                                        .formatted(subscription)))));
+                        .then(outcome -> {
+                            assertThat(logs.messages())
+                                    .filteredOn(message -> message.startsWith(
+                                            "Subscription 'order-statuses' failed; it continues from its checkpoint"))
+                                    .hasSize(1);
+                            assertThat(logs.errors())
+                                    .singleElement()
+                                    .satisfies(error -> assertThat(stackTraceOf(error))
+                                            .contains(
+                                                    "could not serialize access due to read/write dependencies among transactions")
+                                            .doesNotContain("faults")
+                                            .doesNotContain("Where:"));
+                        });
             }
+        }
+
+        private static String stackTraceOf(Throwable error) {
+            var written = new StringWriter();
+            error.printStackTrace(new PrintWriter(written));
+            return written.toString();
         }
     }
 }

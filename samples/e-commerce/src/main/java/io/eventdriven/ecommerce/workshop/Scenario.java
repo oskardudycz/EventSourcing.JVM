@@ -69,6 +69,8 @@ public record Scenario(
 
     public record AtTheWarehouse(String customerId, SandboxWarehouse.Fault fault) implements Edge {}
 
+    public record InTheDatabase(String customerId, DatabaseFaults.Fault fault) implements Edge {}
+
     public record ScenarioFault(String id, String label, Switch when, Edge edge) {
         public Optional<String> customerId() {
             return Optional.ofNullable(
@@ -77,6 +79,7 @@ public record Scenario(
                         case InTheStore store -> store.fault().match().customerId();
                         case AtThePaymentProvider provider -> provider.customerId();
                         case AtTheWarehouse warehouse -> warehouse.customerId();
+                        case InTheDatabase database -> database.customerId();
                     });
         }
     }
