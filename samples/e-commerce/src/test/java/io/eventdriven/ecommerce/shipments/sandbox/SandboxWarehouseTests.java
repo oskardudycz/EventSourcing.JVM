@@ -1,13 +1,16 @@
 package io.eventdriven.ecommerce.shipments.sandbox;
 
 import static io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse.Fault.StockCheckFails;
+import static io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse.Fault.TooLongTrackingNumbers;
 import static io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse.Fault.Unreachable;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.eventdriven.core.identifiers.Urns;
 import io.eventdriven.core.messaging.MessageContext;
 import io.eventdriven.ecommerce.shipments.Shipment;
+import io.eventdriven.ecommerce.shipments.ShipmentCommand.ConfirmPackageSent;
 import io.eventdriven.testing.messaging.DirectMessageBus;
 import io.eventdriven.testing.tracing.TestTracing;
 import java.util.Optional;
@@ -123,6 +126,32 @@ public class SandboxWarehouseTests {
 
         assertThat(customersOfTheCommands)
                 .containsExactly(Optional.of(customer), Optional.of(customer), Optional.of(otherCustomer));
+    }
+
+    @Test
+    public void aWarehouseThatSendsTooLongTrackingNumbersForACustomerDoesItOnlyForThatCustomersPackages() {
+        var sent = new CopyOnWriteArrayList<ConfirmPackageSent>();
+        var bus = new DirectMessageBus();
+        bus.use(envelope -> {
+            if (envelope.message() instanceof ConfirmPackageSent confirmed) sent.add(confirmed);
+        });
+        var warehouse = new SandboxWarehouse(bus, context, Set.of());
+        warehouse.switchOnForCustomer(customer, TooLongTrackingNumbers);
+
+        try (var _ = context.forCustomer(customer)) {
+            warehouse.request(shipmentId, new Shipment.ProductItem[] {shoes});
+        }
+        try (var _ = context.forCustomer(otherCustomer)) {
+            warehouse.request(otherShipmentId, new Shipment.ProductItem[] {shirt});
+        }
+        warehouse.send(shipmentId);
+        warehouse.send(otherShipmentId);
+
+        assertThat(sent)
+                .extracting(
+                        ConfirmPackageSent::shipmentId,
+                        confirmed -> confirmed.trackingNumber().length() > 255)
+                .containsExactly(tuple(shipmentId, true), tuple(otherShipmentId, false));
     }
 
     private static Shipment.Id shipment() {

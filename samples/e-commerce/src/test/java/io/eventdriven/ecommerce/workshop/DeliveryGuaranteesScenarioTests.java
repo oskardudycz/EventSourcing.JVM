@@ -3,12 +3,13 @@ package io.eventdriven.ecommerce.workshop;
 import static io.eventdriven.ecommerce.orders.OrderRequests.getOrderStatus;
 import static io.eventdriven.ecommerce.orders.OrderRequests.payNow;
 import static io.eventdriven.ecommerce.payments.PaymentRequests.payOnTheCheckoutPage;
+import static io.eventdriven.ecommerce.shipments.ShipmentRequests.sendPackage;
 import static io.eventdriven.ecommerce.workshop.WorkshopRequests.switchFault;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.http.HttpStatus.ACCEPTED;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.OK;
-import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 
 import io.eventdriven.ecommerce.shipments.ShipmentCommand.ReserveStock;
 import io.eventdriven.ecommerce.shipments.sandbox.SandboxWarehouse;
@@ -162,38 +163,36 @@ public abstract class DeliveryGuaranteesScenarioTests extends ScenarioSpecificat
     }
 
     @Test
-    public void finnsEventStopsOrderStatusesForEveryoneUntilTheFaultIsOff() {
+    public void finnsTooLongTrackingNumberIsDeadLetteredAndTheOrderStatusesGoOn() {
         var finnsPurchase = purchaseOf(finn);
         var laterPurchase = anotherCustomersPurchase();
-        var orderStatuses = Map.of("eventdriven_subscription_name", "order-statuses");
 
-        var finnsOrderWithTheWriteFaultOn = scenario(
-                workshopRuns, switchFault("finn-order-status-write-fails", true), finnsPurchase.waitingForThePayment());
-
-        given(finnsOrderWithTheWriteFaultOn)
-                .when(payOnTheCheckoutPage(finnsPurchase.paymentId(), card))
-                .then(expectFailed("order-statuses"));
-
-        given(waitingOnlyFor(laterPurchase.checkedOut(), "shopping-carts-external", "orders-shopping_carts-external"))
-                .when(attempt(getOrderStatus(laterPurchase.customerId(), laterPurchase.orderId())))
+        given(scenario(workshopRuns, switchFault("finn-too-long-tracking-numbers", true), finnsPurchase.paid()))
+                .when(sendPackage(finnsPurchase.orderId()))
                 .then(
-                        expectResponse(SERVICE_UNAVAILABLE),
-                        expectFailed("order-statuses"),
-                        grafanaApi.expectAlertRuleFiringWhenEvaluated(
-                                "Views falling behind", orderStatuses, viewsFallingBehindFires),
-                        outcome -> assertThat(firstEventAfterTheCheckpointOf("order-statuses"))
-                                .containsEntry(
-                                        "stream_id", finnsPurchase.streams().get(1))
-                                .containsEntry(
-                                        "message_type", "io.eventdriven.ecommerce.orders.OrderEvent$OrderConfirmed"));
+                        outcome -> await().atMost(Duration.ofSeconds(30))
+                                .untilAsserted(
+                                        () -> assertThat(deadLettersOf("order-statuses"))
+                                                .anySatisfy(
+                                                        deadLetter -> assertThat(deadLetter)
+                                                                .containsEntry(
+                                                                        "stream_id",
+                                                                        finnsPurchase
+                                                                                .streams()
+                                                                                .get(1))
+                                                                .containsEntry(
+                                                                        "message_type",
+                                                                        "io.eventdriven.ecommerce.orders.OrderEvent$OrderPackageSent")
+                                                                .hasEntrySatisfying(
+                                                                        "reason",
+                                                                        reason -> assertThat((String) reason)
+                                                                                .contains(
+                                                                                        "value too long for type character varying(255)")))),
+                        grafanaApi.expectAlertRuleFiringWhenEvaluated("Dead letters"));
 
-        given(switchFault("finn-order-status-write-fails", false))
+        given(laterPurchase.checkedOut())
                 .when(getOrderStatus(laterPurchase.customerId(), laterPurchase.orderId()))
-                .then(
-                        expectResponse(OK),
-                        outcome -> assertThat(progressOf(finnsPurchase)).isEqualTo("Processing"),
-                        grafanaApi.expectAlertRuleNotFiringWhenEvaluated(
-                                "Views falling behind", orderStatuses, viewsFallingBehindResolves));
+                .then(expectResponse(OK));
     }
 
     private Map<String, Long> forwarderCheckpoints() {

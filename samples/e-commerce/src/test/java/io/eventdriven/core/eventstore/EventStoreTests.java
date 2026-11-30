@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.awaitility.Awaitility.await;
 
 import io.eventdriven.core.eventstore.EventStore.AppendResult;
 import io.eventdriven.core.messaging.MessageEnvelope;
@@ -26,6 +27,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.TransientDataAccessResourceException;
 
 public abstract class EventStoreTests {
 
@@ -285,7 +288,7 @@ public abstract class EventStoreTests {
     public void awaitingACheckpointFailsAfterTheTimeoutWhenTheSubscriberFails() {
         var name = subscriptionName();
         var subscription = eventStore().subscribe(name, List.of(ItemAdded.class), envelope -> {
-            throw new IllegalStateException("projection is down");
+            throw new TransientDataAccessResourceException("projection is down");
         });
         var result = eventStore().append(streamId, new ItemAdded(cartId, "t-shirt"));
 
@@ -367,7 +370,7 @@ public abstract class EventStoreTests {
         var name = subscriptionName();
         eventStore().subscribe(name, List.of(ItemAdded.class), envelope -> {
             if (envelope.metadata().stream().streamId().equals(streamId))
-                throw new IllegalStateException("Handler is down");
+                throw new TransientDataAccessResourceException("Handler is down");
         });
 
         eventStore().append(streamId, new CartOpened(cartId), new ItemAdded(cartId, "t-shirt"));
@@ -381,7 +384,7 @@ public abstract class EventStoreTests {
     public void awaitingCatchUpDoesNotWaitForASubscriptionWhoseTypesWereNotAppended() {
         eventStore().subscribe(subscriptionName(), List.of(ItemAdded.class), envelope -> {
             if (envelope.metadata().stream().streamId().equals(streamId))
-                throw new IllegalStateException("Handler is down");
+                throw new TransientDataAccessResourceException("Handler is down");
         });
 
         eventStore().append(streamId, new CartOpened(cartId));
@@ -397,7 +400,7 @@ public abstract class EventStoreTests {
             if (!envelope.metadata().stream().streamId().equals(streamId)) return;
 
             received.add(envelope.message());
-            if (attempts.getAndIncrement() == 0) throw new IllegalStateException("projection is down");
+            if (attempts.getAndIncrement() == 0) throw new TransientDataAccessResourceException("projection is down");
         });
 
         eventStore().append(streamId, new ItemAdded(cartId, "t-shirt"));
@@ -419,7 +422,7 @@ public abstract class EventStoreTests {
             if (!envelope.metadata().stream().streamId().equals(streamId)) return;
 
             attempts.incrementAndGet();
-            throw new IllegalStateException("projection is down");
+            throw new TransientDataAccessResourceException("projection is down");
         });
 
         try (var logs = new CapturedLogs(SubscriptionProgress.class)) {
@@ -450,7 +453,7 @@ public abstract class EventStoreTests {
         eventStore().subscribe(name, List.of(ItemAdded.class), envelope -> {
             if (!envelope.metadata().stream().streamId().equals(streamId)) return;
 
-            if (failing.get()) throw new IllegalStateException("projection is down");
+            if (failing.get()) throw new TransientDataAccessResourceException("projection is down");
             received.add(envelope.message());
         });
         eventStore().append(streamId, new ItemAdded(cartId, "t-shirt"));
@@ -476,7 +479,7 @@ public abstract class EventStoreTests {
             if (!envelope.metadata().stream().streamId().equals(streamId)) return;
 
             if (attempts.incrementAndGet() <= FAILED_AFTER_ATTEMPTS + 2)
-                throw new IllegalStateException("projection is down");
+                throw new TransientDataAccessResourceException("projection is down");
             received.add(envelope.message());
         });
         eventStore().append(streamId, new ItemAdded(cartId, "t-shirt"));
@@ -496,7 +499,7 @@ public abstract class EventStoreTests {
         eventStore().subscribe(name, List.of(ItemAdded.class), envelope -> {
             if (!envelope.metadata().stream().streamId().equals(streamId)) return;
 
-            if (attempts.incrementAndGet() == 1) throw new IllegalStateException("projection is down");
+            if (attempts.incrementAndGet() == 1) throw new TransientDataAccessResourceException("projection is down");
             received.add(envelope.message());
         });
 
@@ -518,6 +521,58 @@ public abstract class EventStoreTests {
                 .tag("eventdriven.subscription.name", name)
                 .gauge()
                 .value();
+    }
+
+    @Test
+    public void aSubscriptionDeadLettersAnEventThatFailsForGoodAndHandlesTheNextOne() {
+        var name = subscriptionName();
+        var attempts = new AtomicInteger();
+        var received = new CopyOnWriteArrayList<Object>();
+        eventStore().subscribe(name, List.of(ItemAdded.class), envelope -> {
+            if (!envelope.metadata().stream().streamId().equals(streamId)) return;
+            if (envelope.message().equals(new ItemAdded(cartId, "hoodie"))) {
+                attempts.incrementAndGet();
+                throw new DataIntegrityViolationException("value too long for type character varying(255)");
+            }
+            received.add(envelope.message());
+        });
+
+        eventStore().append(streamId, new ItemAdded(cartId, "hoodie"));
+        eventStore().append(streamId, ExpectedStreamVersion.any(), new ItemAdded(cartId, "t-shirt"));
+
+        assertThat(eventStore().whenCaughtUp(Duration.ofSeconds(30), name::equals))
+                .isEmpty();
+        assertThat(received).containsExactly(new ItemAdded(cartId, "t-shirt"));
+        assertThat(attempts).hasValue(FAILED_AFTER_ATTEMPTS);
+        assertThat(meters().find("messaging.dead_lettered")
+                        .tag("messaging.destination.name", name)
+                        .counter())
+                .isNotNull()
+                .satisfies(counter -> assertThat(counter.count()).isEqualTo(1.0));
+    }
+
+    @Test
+    public void aSubscriptionKeepsRetryingAnEventWhileItsFailureIsTransient() {
+        var name = subscriptionName();
+        var attempts = new AtomicInteger();
+        var received = new CopyOnWriteArrayList<Object>();
+        eventStore().subscribe(name, List.of(ItemAdded.class), envelope -> {
+            if (!envelope.metadata().stream().streamId().equals(streamId)) return;
+            if (attempts.incrementAndGet() <= FAILED_AFTER_ATTEMPTS + 2)
+                throw new TransientDataAccessResourceException("The database connection was lost");
+            received.add(envelope.message());
+        });
+
+        eventStore().append(streamId, new ItemAdded(cartId, "hoodie"));
+
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+            eventStore().whenCaughtUp(Duration.ofSeconds(1), name::equals);
+            assertThat(received).containsExactly(new ItemAdded(cartId, "hoodie"));
+        });
+        assertThat(meters().find("messaging.dead_lettered")
+                        .tag("messaging.destination.name", name)
+                        .counter())
+                .isNull();
     }
 
     protected static Checkpoint lastEventOf(AppendResult appended) {

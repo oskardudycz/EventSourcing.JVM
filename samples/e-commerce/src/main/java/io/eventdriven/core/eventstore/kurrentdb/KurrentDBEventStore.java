@@ -151,14 +151,24 @@ public class KurrentDBEventStore implements EventStore, AutoCloseable {
                 name,
                 () -> optionsAfterCheckpointOf(name).filter(filter),
                 resolvedEvent -> {
+                    var checkpoint = checkpointOf(resolvedEvent.getEvent().getPosition());
                     try {
                         handle(name, handler, resolvedEvent);
                     } catch (RuntimeException e) {
-                        progress.failed(checkpointOf(resolvedEvent.getEvent().getPosition()), e);
-                        throw e;
+                        if (!progress.failed(checkpoint, e)) throw e;
+
+                        var recorded = resolvedEvent.getEvent();
+                        checkpoints.deadLetter(
+                                name,
+                                checkpoint,
+                                recorded.getStreamId(),
+                                recorded.getEventId().toString(),
+                                recorded.getEventType(),
+                                e);
+                        EventStoreObservations.deadLettered(context, name, recorded.getEventType());
                     }
 
-                    progress.handled(checkpointOf(resolvedEvent.getEvent().getPosition()));
+                    progress.handled(checkpoint);
                 },
                 backOff,
                 scheduler);

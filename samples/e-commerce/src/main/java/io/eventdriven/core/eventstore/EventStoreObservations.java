@@ -27,6 +27,7 @@ public final class EventStoreObservations {
     private static final String SUBSCRIPTION_LAG = "eventdriven.subscription.lag";
     private static final String SUBSCRIPTION_FAILED = "eventdriven.subscription.failed";
     private static final String SUBSCRIPTION_NAME = "eventdriven.subscription.name";
+    private static final String DEAD_LETTERED = "messaging.dead_lettered";
     private static final String EVENT_TYPE = "eventdriven.event.type";
     private static final String APPEND_BATCH_SIZE = "eventdriven.eventstore.append.batch_size";
 
@@ -115,6 +116,13 @@ public final class EventStoreObservations {
     public static void delivered(MessageContext context, String subscription, MessageMetadata metadata) {
         var lag = Duration.between(metadata.stream().appendedAt(), Instant.now());
         lagOf(context, subscription).record(lag.isNegative() ? Duration.ZERO : lag);
+    }
+
+    /** Counts an event a subscription dead-lettered, under the same meter as the broker's dead letters. */
+    public static void deadLettered(MessageContext context, String subscription, String messageType) {
+        context.meters()
+                .counter(DEAD_LETTERED, "message.type", messageType, "messaging.destination.name", subscription)
+                .increment();
     }
 
     static void failedState(MessageContext context, SubscriptionProgress progress) {

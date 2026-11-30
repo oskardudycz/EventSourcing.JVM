@@ -12,7 +12,6 @@ import static io.eventdriven.ecommerce.workshop.Scenario.Switch.OnAtStart;
 
 import io.eventdriven.core.configuration.Settings;
 import io.eventdriven.core.eventstore.faults.SubscriptionFaults.EventMatch;
-import io.eventdriven.core.eventstore.faults.SubscriptionFaults.FailEveryWrite;
 import io.eventdriven.core.eventstore.faults.SubscriptionFaults.FailOnceAfterHandling;
 import io.eventdriven.core.eventstore.faults.SubscriptionFaults.SlowWrite;
 import io.eventdriven.core.messaging.faults.MessageFaults.Delay;
@@ -21,7 +20,6 @@ import io.eventdriven.core.messaging.faults.MessageFaults.FailEveryPublish;
 import io.eventdriven.core.messaging.faults.MessageFaults.MessageMatch;
 import io.eventdriven.core.messaging.faults.MessageFaults.RemoveTraceContext;
 import io.eventdriven.core.messaging.faults.MessageFaults.SlowHandling;
-import io.eventdriven.ecommerce.orders.OrderEvent.OrderConfirmed;
 import io.eventdriven.ecommerce.orders.OrderEvent.OrderPaymentCaptured;
 import io.eventdriven.ecommerce.payments.PaymentEvent;
 import io.eventdriven.ecommerce.payments.external.PaymentExternalEvent;
@@ -119,7 +117,7 @@ public final class Scenarios {
                                         "The warehouse's stock check fails for Eva",
                                         OnAtStart,
                                         new AtTheWarehouse(idOf(eva), SandboxWarehouse.Fault.StockCheckFails)),
-                                orderStatusWriteFails("finn-order-status-write-fails", OffAtStart, finn))),
+                                tooLongTrackingNumbers("finn-too-long-tracking-numbers", OffAtStart, finn))),
                 new Scenario("concurrency-and-consistency", List.of(), List.of()).offeringTheSlowView(),
                 new Scenario(
                                 "ordering",
@@ -154,7 +152,7 @@ public final class Scenarios {
                 new Scenario(
                         "incident-03",
                         List.of(olga),
-                        List.of(orderStatusWriteFails("olga-order-status-write-fails", AlwaysOn, olga))),
+                        List.of(tooLongTrackingNumbers("olga-too-long-tracking-numbers", AlwaysOn, olga))),
                 new Scenario(
                         "incident-04",
                         List.of(pia),
@@ -226,13 +224,13 @@ public final class Scenarios {
                         MessageMatch.of(PaymentExternalEvent.PaymentAuthorized.class, idOf(customer)))));
     }
 
-    private static ScenarioFault orderStatusWriteFails(String id, Scenario.Switch when, NamedCustomer customer) {
+    private static ScenarioFault tooLongTrackingNumbers(String id, Scenario.Switch when, NamedCustomer customer) {
         return new ScenarioFault(
                 id,
-                "Writing %s's confirmed order to the order statuses fails".formatted(customer.name()),
+                "The warehouse sends %s's packages with tracking numbers longer than 255 characters"
+                        .formatted(customer.name()),
                 when,
-                new InTheStore(
-                        new FailEveryWrite(EventMatch.of("order-statuses", OrderConfirmed.class, idOf(customer)))));
+                new AtTheWarehouse(idOf(customer), SandboxWarehouse.Fault.TooLongTrackingNumbers));
     }
 
     private static ScenarioFault firstCaptureRefused(String id, NamedCustomer customer) {

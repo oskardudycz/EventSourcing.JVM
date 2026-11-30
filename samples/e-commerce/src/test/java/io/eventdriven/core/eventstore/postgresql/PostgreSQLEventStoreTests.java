@@ -32,6 +32,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 public class PostgreSQLEventStoreTests extends DurableEventStoreTests {
@@ -281,7 +282,7 @@ public class PostgreSQLEventStoreTests extends DurableEventStoreTests {
         var deliveries = new AtomicInteger();
         store.subscribe(subscriptionName(), List.of(ItemAdded.class), envelope -> {
             if (envelope.metadata().stream().streamId().equals(streamId) && deliveries.incrementAndGet() == 1)
-                throw new IllegalStateException("The view's database is unreachable");
+                throw new TransientDataAccessResourceException("The view's database is unreachable");
         });
         var appendSpan = tracing.tracer().nextSpan().name("append").start();
 

@@ -55,43 +55,33 @@ A subscription moves its checkpoint only after it sent the message. While the br
 
 The sample's README explains it in [Delivering messages reliably](../../README.md#delivering-messages-reliably). Read more: [Outbox, Inbox patterns and delivery guarantees explained](https://event-driven.io/en/outbox_inbox_patterns_and_delivery_guarantees_explained/).
 
-## 4. Finn's event stops the order statuses
+## 4. Finn's package and the order statuses
 
 **What you find**
 
-- Your new order's page stays at "Your order is being placed", and `OrderStatus` answers `503` with `Retry-After`. The order statuses stopped updating, for everyone after Finn. Your list of orders does show the new order: it's another view, `customer_order`, fed by its own subscription, `customer-orders`. Only the order statuses stopped.
-- **Subscription lag** grows for `order-statuses`, **Views falling behind** fires for it, and Loki shows its error after each retry. The log line "is failed on the event at Checkpoint[…]" names the position of the event it waits on, Finn's; the checkpoint stored in `processor_checkpoints` is the position before it.
-- The `order-statuses` checkpoint stays just before Finn's event. A subscription reads events in the order of `(transaction_id, global_position)`, and the first event after the checkpoint in that order is Finn's `OrderConfirmed`. This query finds it:
-
-  ```sql
-  select m.stream_id, m.message_type
-  from messages m join processor_checkpoints c on c.processor_id = 'order-statuses'
-  where (m.transaction_id, m.global_position)
-        > (c.last_processed_transaction_id::text::xid8, c.last_processed_position)
-  order by m.transaction_id, m.global_position
-  limit 1;
-  ```
-
-- When you turn the fault off, the subscription continues from its checkpoint, catches up, and every order status is right.
+- Finn's order status doesn't show his package or its tracking number, though his order's stream has `OrderPackageSent`, with a tracking number of 313 characters. His order's later events reach the view.
+- Your own order's page keeps updating: the subscription went on.
+- Loki shows `order-statuses` failing twice with "value too long for type character varying(255)", from PostgreSQL. The third time, it logs "Subscription 'order-statuses' dead-lettered the event at Checkpoint[…] after 3 attempts; it goes on with the next one". **Dead letters** fires. **Views falling behind** doesn't: the lag stays short.
+- In pgweb, `subscription_dead_letters` has Finn's `OrderPackageSent`, with its position and the reason, `org.postgresql.util.PSQLException: ERROR: value too long for type character varying(255)`. The `order-statuses` checkpoint is past it.
+- Turning the fault off doesn't change Finn's order status. His event is stored, and so is the dead letter. Only his next packages are fine.
 
 **Does anything need to change?**
 
-Yes: the failing write has to be fixed. Until it is, a reader that can't handle an event has two options, each with a cost:
+Yes, two things. The view has to hold what the warehouse sends: `tracking_number` is a `varchar(255)`, and the warehouse sent more. Or the shipments module checks the warehouse's data before it records it as its own fact: what an outside system sends is [a rumour](../README.md#our-facts-and-their-rumours). Then Finn's dead-lettered event has to be handled again. The shop can't do that yet: the dead letter only says which event and why.
 
-- **Stop and retry it,** as the shop does. Every order status after Finn's waits, but the view is never wrong, and the lag, the alert and the log show where it stopped. After three failures on the same event, the subscription also reports itself as failed, in the metric `eventdriven_subscription_failed` and in the log.
-- **Set the event aside, record that it was skipped, and process it later.** The other customers' statuses keep updating, but Finn's order is wrong until someone replays his event. That only works if someone watches what was set aside: "A DLQ is only helpful if it's monitored, processed, and understood why messages end up there. Otherwise, it's just a fancy way to lose data slowly rather than immediately." ([On rebuilding read models, Dead-Letter Queues and Why Letting Go is Sometimes the Answer](https://event-driven.io/en/rebuilding_read_models_skipping_events/))
+Why the subscription set the event aside: this failure happens the same way on every attempt. Retrying it forever would stop the order statuses of every customer after Finn, for good, and the alert would say only that the view is behind. So after three attempts, the subscription records the event with the reason and goes on. It keeps retrying only a failure that may go away, such as a lost connection or the unreachable broker of task 3: setting a forwarder's event aside there would lose the message.
 
-The shop stops, because each order status is built from the events before it, in order. Skipping an event silently, with no record, isn't an option: the view would miss Finn's confirmation, and nothing would say so.
+Setting an event aside has a cost: Finn's order status is wrong until someone handles his event again. "A DLQ is only helpful if it's monitored, processed, and understood why messages end up there. Otherwise, it's just a fancy way to lose data slowly rather than immediately." ([On rebuilding read models, Dead-Letter Queues and Why Letting Go is Sometimes the Answer](https://event-driven.io/en/rebuilding_read_models_skipping_events/)) Skipping it with no record would be worse: the view would miss Finn's package, and nothing would say so.
 
-In the code: the order of reading is in [PostgreSQLSubscription.java:32-34](../../src/main/java/io/eventdriven/core/eventstore/postgresql/PostgreSQLSubscription.java#L32-L34).
+In the code: the subscription decides in [SubscriptionProgress.java:59](../../src/main/java/io/eventdriven/core/eventstore/SubscriptionProgress.java#L59) and [SubscriptionProgress.java:97](../../src/main/java/io/eventdriven/core/eventstore/SubscriptionProgress.java#L97), and stores the dead letter with its checkpoint in [SubscriptionCheckpoints.java:68](../../src/main/java/io/eventdriven/core/subscriptions/SubscriptionCheckpoints.java#L68).
 
 Read more: [Checkpointing the message processing](https://event-driven.io/en/checkpointing_message_processing/).
 
 ## The ticket
 
-The order pages stopped because the store subscription `order-statuses` can't write Finn's confirmed order, and it doesn't skip an event it can't handle. Every order status after Finn's waits behind it. The pages update again once the write works: the subscription then catches up from its checkpoint.
+Finn's page doesn't show his package because the warehouse sent a tracking number longer than the order status view stores. PostgreSQL refused it on every attempt, so the store subscription `order-statuses` set his `OrderPackageSent` aside as a dead letter and went on with the other customers. His page is right only after the view can hold the tracking number and his event is handled again.
 
-For the four tasks: Dan's copy, Eva's dead letter and the outage need no change in the code, although Eva's message had to be sent again by hand, within her payment's 10 minutes. Finn's case needs the failing write fixed.
+For the four tasks: Dan's copy, Eva's dead letter and the outage need no change in the code, although Eva's message had to be sent again by hand, within her payment's 10 minutes. Finn's case needs the view or the check of the warehouse's data fixed, and his event handled again.
 
 ## Asking the agent
 
@@ -107,6 +97,6 @@ Check its answer against this fact: the servers can't send anything. You send th
 
 Check its answer against this fact: no event was lost. The newest events in `messages` kept growing while the checkpoints stood still, so the events were stored and waited.
 
-**Why the order statuses stopped.** The `grafana` server shows the `order-statuses` lag and error. The `postgres` server runs the query above, which returns one of Finn's order streams, `Order-d71184be-e623-4535-a812-00c73266270d-<n>`, and `OrderConfirmed`.
+**Why Finn's order page doesn't show his package.** The `grafana` server shows the `order-statuses` errors and the dead-letter line in Loki, and the **Dead letters** alert. The `postgres` server reads `subscription_dead_letters`, Finn's order stream and his row in `order_status`.
 
-Check its answer against this fact: skipping the event silently isn't a fix, because the view would miss Finn's confirmation and nothing would say so. Setting it aside is an option only with a record of the skip and someone who replays it.
+Check its answer against these facts: the order statuses didn't stop, only Finn's package is missing from his. Turning the fault off doesn't fix his page: his event has to be handled again once the view can store it.

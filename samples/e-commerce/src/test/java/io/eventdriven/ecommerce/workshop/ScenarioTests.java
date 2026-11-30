@@ -73,7 +73,8 @@ public class ScenarioTests {
     private final SubscriptionFaults subscriptionFaults = new SubscriptionFaults(holds);
     private final SandboxPaymentGateway paymentGateway =
             new SandboxPaymentGateway(new DirectMessageBus(), context, new MovableClock(), Duration.ofMinutes(10));
-    private final SandboxWarehouse warehouse = new SandboxWarehouse(new DirectMessageBus(), context, Set.of());
+    private final List<ConfirmPackageSent> sentPackages = new CopyOnWriteArrayList<>();
+    private final SandboxWarehouse warehouse = new SandboxWarehouse(recordingSentPackages(), context, Set.of());
     private final FaultyMessageBus bus = new FaultyMessageBus(
             new InMemoryMessageBus(
                     context,
@@ -151,7 +152,7 @@ public class ScenarioTests {
     }
 
     @Test
-    public void theTrainerSwitchesTheBrokerOutageEvasStockCheckAndFinnsWriteInDeliveryGuarantees() {
+    public void theTrainerSwitchesTheBrokerOutageEvasStockCheckAndFinnsTrackingNumbersInDeliveryGuarantees() {
         var running = start(Scenarios.named("delivery-guarantees", timings));
 
         assertThat(running.switches())
@@ -159,7 +160,7 @@ public class ScenarioTests {
                 .containsExactlyInAnyOrder(
                         tuple("broker-unreachable", false),
                         tuple("eva-stock-check-fails", true),
-                        tuple("finn-order-status-write-fails", false));
+                        tuple("finn-too-long-tracking-numbers", false));
     }
 
     @Test
@@ -242,6 +243,9 @@ public class ScenarioTests {
                 inTheStore.fault().match().customerId().equals(customerId)
                         && subscriptionFaults.isOn(inTheStore.fault());
             case AtThePaymentProvider provider -> failsFor(customerId, () -> paymentGateway.capture(paymentId(), 10));
+            case AtTheWarehouse place
+            when place.fault() == SandboxWarehouse.Fault.TooLongTrackingNumbers ->
+                sendsATooLongTrackingNumberFor(customerId);
             case AtTheWarehouse place ->
                 failsFor(
                         customerId,
@@ -284,6 +288,26 @@ public class ScenarioTests {
         }
 
         return List.copyOf(delivered);
+    }
+
+    private boolean sendsATooLongTrackingNumberFor(String customerId) {
+        var shipmentId = shipmentId();
+        try (var _ = context.forCustomer(customerId)) {
+            warehouse.request(shipmentId, new Shipment.ProductItem[] {new Shipment.ProductItem(UUID.randomUUID(), 1)});
+        }
+        warehouse.send(shipmentId);
+
+        return sentPackages.stream()
+                .anyMatch(sent -> sent.shipmentId().equals(shipmentId)
+                        && sent.trackingNumber().length() > 255);
+    }
+
+    private DirectMessageBus recordingSentPackages() {
+        var bus = new DirectMessageBus();
+        bus.use(envelope -> {
+            if (envelope.message() instanceof ConfirmPackageSent sent) sentPackages.add(sent);
+        });
+        return bus;
     }
 
     private boolean failsFor(String customerId, Runnable call) {
