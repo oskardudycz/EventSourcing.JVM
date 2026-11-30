@@ -51,7 +51,7 @@ Each exercise has the same parts:
 
 ### Working on an incident
 
-An incident has only a ticket: a symptom, a customer and a question, with no tasks and no hints. Work from the symptom inward. Find the customer's purchase in the traces, narrow it down with what the spans carry, and look at the stored events and the broker where the traces stop. Compare it with another customer's purchase from the same time, so you know what a normal one looks like. Before you answer, check whether it's this customer only or others too, and which alerts fire and whether they follow from the same cause. Your own requests to a customer's pages show up in the traces and logs under that customer, for you and for the agent, so don't count them as evidence. [When Logs and metrics are not enough](https://event-driven.io/en/when-logs-and-metrics-arent-enough/) walks through the same steps for a call at 2 a.m.
+An incident has only a ticket: a symptom, a customer and a question, with no tasks and no hints. Work from the symptom inward. Find the customer's purchase in the traces, narrow it down with what the spans carry, and look at the stored events and the broker where the traces stop. Set the time range in Grafana to include the moment the README names; if you start later, the default range shows nothing. Compare it with another customer's purchase from the same time, so you know what a normal one looks like. Before you answer, check whether it's this customer only or others too, and which alerts fire and whether they follow from the same cause. Your own requests to a customer's pages show up in the traces and logs under that customer, for you and for the agent, so don't count them as evidence. [When Logs and metrics are not enough](https://event-driven.io/en/when-logs-and-metrics-arent-enough/) walks through the same steps for a call at 2 a.m.
 
 ## What you need
 
@@ -176,7 +176,7 @@ The outbox pattern stores the state change and the message to publish in one tra
 
 ### Store subscription and checkpoint
 
-A store subscription is a named reader of the event store, such as `order-statuses` or `payments-external`. Its *checkpoint* in `processor_checkpoints` says how far it got. Some subscriptions keep a *view* up to date: a table that the pages and the web API read, such as `order_status` behind an order's page and `customer_order` behind a customer's list of orders. The logs, the metrics and the checkpoints name a subscription, `order-statuses`; its spans name the class that does the work, `OrderStatuses`. Read [Checkpointing the message processing](https://event-driven.io/en/checkpointing_message_processing/).
+A store subscription is a named reader of the event store, such as `order-statuses` or `payments-external`. Its *checkpoint* in `processor_checkpoints` says how far it got. The PostgreSQL event store feeds its subscriptions one after another, from one thread, so one slow subscription holds back all the others. Some subscriptions keep a *view* up to date: a table that the pages and the web API read, such as `order_status` behind an order's page and `customer_order` behind a customer's list of orders. The logs, the metrics and the checkpoints name a subscription, `order-statuses`; its spans name the class that does the work, `OrderStatuses`. Read [Checkpointing the message processing](https://event-driven.io/en/checkpointing_message_processing/).
 
 ### Dead letter
 

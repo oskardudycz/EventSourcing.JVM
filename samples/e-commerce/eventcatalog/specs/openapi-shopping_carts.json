@@ -126,7 +126,7 @@
             "description": "If-Match holds no version."
           },
           "404": {
-            "description": "The customer has no open cart."
+            "description": "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds."
           },
           "409": {
             "description": "The cart doesn\u0027t hold that much of the product."
@@ -201,7 +201,7 @@
             }
           },
           "404": {
-            "description": "The customer has no open cart.",
+            "description": "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds.",
             "content": {
               "*/*": {
                 "schema": {
@@ -312,7 +312,7 @@
             }
           },
           "404": {
-            "description": "The customer has no open cart.",
+            "description": "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds.",
             "content": {
               "*/*": {
                 "schema": {
