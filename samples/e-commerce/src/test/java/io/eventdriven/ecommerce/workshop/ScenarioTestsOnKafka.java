@@ -11,6 +11,9 @@ public class ScenarioTestsOnKafka extends ScenarioSpecification {
     class InTools extends ToolsScenarioTests {}
 
     @Nested
+    class InIntegration extends IntegrationScenarioTests {}
+
+    @Nested
     class InObservability extends ObservabilityScenarioTests {}
 
     @Nested

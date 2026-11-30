@@ -24,15 +24,16 @@ You then find out what happened: by hand in the browser tools, and with an AI ag
 Do them in this order. Each folder has a `README.md` with the exercise, and a `SOLUTION.md` with the answers and the evidence. The exercises use the same words for the same ideas; [Words we use](#words-we-use) defines them.
 
 - **1. [Tools](./e01_tools/):** find one purchase in every tool, answer questions from the documentation only, and check what an agent tells you.
-- **2. [Observability](./e02_observability/):** what the dashboards, the alerts and the traces tell you about a purchase, how its messages are linked, and a purchase whose trace falls apart.
-- **3. [Idempotency](./e03_idempotency/):** send duplicates and late messages yourself, and find out from evidence whether duplicates nobody noticed changed anything.
-- **4. [Delivery guarantees](./e04_delivery-guarantees/):** a message that comes twice, a broker that is down while customers shop, an order that stays in Processing, and order pages that stop updating.
-- **5. [Concurrency and consistency](./e05_concurrency-and-consistency/):** two tabs on one cart, and an order page that is behind what was just written.
-- **6. [Ordering](./e06_ordering/):** answers that arrive in either order, a customer who cancels while answers are on their way, two consumers on one queue, and a package delivered before it was sent.
-- **7. [Compensation and deadlines](./e07_compensation-and-deadlines/):** a step that fails after others succeeded, a charge refused after the package left, and a warehouse that never answers.
-- **8. Events versioning** comes in a later version of the kit.
-- **9. [Incidents](./e09_incidents/):** a ticket with a symptom only, for a case from the exercises above: [incident-01](./e09_incidents/incident-01/), [incident-02](./e09_incidents/incident-02/), [incident-03](./e09_incidents/incident-03/), [incident-04](./e09_incidents/incident-04/), [incident-05](./e09_incidents/incident-05/), [incident-06](./e09_incidents/incident-06/). You check the agent's answer against the evidence, with one MCP server and with all of them.
-- **10. [Test-driven instrumentation](./e10_test-driven-instrumentation/):** tests that check a purchase's trace and its ids, and why one check isn't enough.
+- **2. [Integration](./e02_integration/):** what each module keeps to itself and what it publishes for the others, who builds the published events and from what, and how a message and its answer find their way between modules.
+- **3. [Observability](./e03_observability/):** what the dashboards, the alerts and the traces tell you about a purchase, how its messages are linked, and a purchase whose trace falls apart.
+- **4. [Idempotency](./e04_idempotency/):** send duplicates and late messages yourself, and find out from evidence whether duplicates nobody noticed changed anything.
+- **5. [Delivery guarantees](./e05_delivery-guarantees/):** a message that comes twice, a broker that is down while customers shop, an order that stays in Processing, and order pages that stop updating.
+- **6. [Concurrency and consistency](./e06_concurrency-and-consistency/):** two tabs on one cart, and an order page that is behind what was just written.
+- **7. [Ordering](./e07_ordering/):** answers that arrive in either order, a customer who cancels while answers are on their way, two consumers on one queue, and a package delivered before it was sent.
+- **8. [Compensation and deadlines](./e08_compensation-and-deadlines/):** a step that fails after others succeeded, a charge refused after the package left, and a warehouse that never answers.
+- **9. Events versioning** comes in a later version of the kit.
+- **10. [Incidents](./e10_incidents/):** a ticket with a symptom only, for a case from the exercises above: [incident-01](./e10_incidents/incident-01/), [incident-02](./e10_incidents/incident-02/), [incident-03](./e10_incidents/incident-03/), [incident-04](./e10_incidents/incident-04/), [incident-05](./e10_incidents/incident-05/), [incident-06](./e10_incidents/incident-06/). You check the agent's answer against the evidence, with one MCP server and with all of them.
+- **11. [Test-driven instrumentation](./e11_test-driven-instrumentation/):** tests that check a purchase's trace and its ids, and why one check isn't enough.
 
 ## Working through an exercise
 
@@ -86,7 +87,7 @@ Or, with a JDK, run the shop and the shopper from your local code, next to the s
 ./gradlew workshop -Pscenario=observability
 ```
 
-Both ways use Kafka. Add `MESSAGING_BUS=rabbitmq` (Docker) or `-Pbus=rabbitmq` (Gradle) to use RabbitMQ; every scenario works on both. The event store is PostgreSQL. The deadlines are short, so they pass within a session: a payment times out after 5 minutes, the provider holds the money for 10 minutes, a customer whose payment failed has 10 minutes to pay again, and the workers look for what is due every 15 seconds.
+Both ways use Kafka. Add `MESSAGING_BUS=rabbitmq` (Docker) or `-Pbus=rabbitmq` (Gradle) to use RabbitMQ; every scenario works on both. The shop uses one broker at a time: both start, so you can switch, but only the one you chose carries the messages. The event store is PostgreSQL. The deadlines are short, so they pass within a session: a payment times out after 5 minutes, the provider holds the money for 10 minutes, a customer whose payment failed has 10 minutes to pay again, and the workers look for what is due every 15 seconds.
 
 To switch to another scenario, stop the workshop and start it again with the new name. To start from empty databases and topics, remove the data in between:
 
@@ -311,6 +312,10 @@ The numbers are settings in [application.properties](../src/main/resources/appli
 - the web API's reads of a view retry in [LongPolling.java:29-49](../src/main/java/io/eventdriven/core/projections/LongPolling.java#L29-L49), and answer `503` in [ApiExceptionHandler.java:46-51](../src/main/java/io/eventdriven/ecommerce/ApiExceptionHandler.java#L46-L51).
 
 Docs: [Spring Framework: Resilience features](https://docs.spring.io/spring-framework/reference/core/resilience.html), [ExponentialBackOff](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/util/backoff/ExponentialBackOff.html), Spring Kafka's [Handling Exceptions](https://docs.spring.io/spring-kafka/reference/kafka/annotation-error-handling.html) and Spring AMQP's [Resilience: Recovering from Errors and Broker Failures](https://docs.spring.io/spring-amqp/reference/amqp/resilience-recovering-from-errors-and-broker-failures.html). Read [Requeuing Roulette in Event-Driven Architecture and Messaging](https://event-driven.io/en/requeuing_roulette_in_messaging/) and [Long-polling, how to make our async API synchronous](https://event-driven.io/en/long_polling_and_eventual_consistency/).
+
+### Channel, queue and routing key
+
+A *channel* is where a module publishes messages, such as `payments-responses`. A *queue* is where a module receives them, such as `orders-payments-responses`: it is bound to a channel with a pattern of routing keys. Each message gets a *routing key*, a dotted text such as `ecommerce.order.<customer id>-1`, and a queue gets the messages whose key matches its pattern: `*` matches one word, `#` any number of words. On Kafka, a channel is a topic and a queue a consumer group; on RabbitMQ, a channel is a topic exchange and a queue a queue bound to it. Read [Predictable Identifiers: Enabling True Module Autonomy](https://event-driven.io/en/predictable-identifiers-enabling/).
 
 ### Dead letter
 
