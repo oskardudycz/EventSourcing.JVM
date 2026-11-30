@@ -84,7 +84,7 @@ This task is about a purchase whose next step never comes.
 
 1. Follow Kim's order. Nobody decides on her package. What happens when the provider's hold on her money runs out?
 2. Find the span that started it. Which trace does it continue?
-3. What does `OrderCanceled` say about why?
+3. What does `OrderCanceled` say about why? What does Kim's payment stream say?
 
 <details>
 <summary>Hint</summary>
@@ -97,8 +97,8 @@ Read `captureBefore` in Kim's payment stream, and search Tempo for spans around 
 
 This task is about what happens when the thing that wakes a process up comes twice, or too early.
 
-1. Publish `ExpirePaymentAuthorization` for Kim's payment again in Springwolf UI. What is appended?
-2. Publish it for an authorized payment whose `captureBefore` hasn't passed yet. What is appended?
+1. Publish `ExpirePaymentAuthorization` for Kim's payment again in Springwolf UI, with the current time in `expiredAt`, as the worker does. What is appended?
+2. Publish it for an authorized payment whose `captureBefore` hasn't passed yet, again with the current time in `expiredAt`. What is appended? What would a command with a later `expiredAt` do?
 
 <details>
 <summary>Hint</summary>
