@@ -1,5 +1,17 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    {
+      "action": "read",
+      "resource": "*workshop/*/SOLUTION.md",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*src/main/java/io/eventdriven/ecommerce/workshop/Scenarios.java",
+      "effect": "deny"
+    }
+  ],
   "mcp": {
     "servers": {
       "grafana": {

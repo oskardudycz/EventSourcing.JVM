@@ -1,3 +1,13 @@
+default_permissions = "workshop"
+
+[permissions.workshop]
+description = "Everything in the workspace except the exercises' solutions and the scenarios behind their faults."
+extends = ":workspace"
+
+[permissions.workshop.filesystem.":workspace_roots"]
+"workshop/**/SOLUTION.md" = "none"
+"src/main/java/io/eventdriven/ecommerce/workshop/Scenarios.java" = "none"
+
 [mcp_servers.grafana]
 url = "http://localhost:8091/mcp"
 default_tools_approval_mode = "approve"
