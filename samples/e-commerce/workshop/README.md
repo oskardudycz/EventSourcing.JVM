@@ -51,7 +51,7 @@ Each exercise has the same parts:
 
 ### Working on an incident
 
-An incident has only a ticket: a symptom, a customer and a question. Work from the symptom inward. Find the customer's purchase in the traces, narrow it down with what the spans carry, and look at the stored events and the broker where the traces stop. Compare it with another customer's purchase from the same time, so you know what a normal one looks like. Before you answer, check whether it's this customer only or others too. [When Logs and metrics are not enough](https://event-driven.io/en/when-logs-and-metrics-arent-enough/) walks through the same steps for a call at 2 a.m.
+An incident has only a ticket: a symptom, a customer and a question, with no tasks and no hints. Work from the symptom inward. Find the customer's purchase in the traces, narrow it down with what the spans carry, and look at the stored events and the broker where the traces stop. Compare it with another customer's purchase from the same time, so you know what a normal one looks like. Before you answer, check whether it's this customer only or others too. [When Logs and metrics are not enough](https://event-driven.io/en/when-logs-and-metrics-arent-enough/) walks through the same steps for a call at 2 a.m.
 
 ## What you need
 
