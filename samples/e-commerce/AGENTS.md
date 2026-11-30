@@ -2,7 +2,7 @@
 
 This folder is the e-commerce sample: an online shop built with Event Sourcing on the JVM, split into four modules (shopping carts, orders, payments, shipments) that talk through a message bus. People open it in the workshop "Light and dark side of event-driven architecture" and ask you to find, explain and diagnose what the running shop does. The exercises are in `workshop/`.
 
-These instructions are for helping workshop attendees diagnose the running shop. When you are asked to change the sample's code, tests or documentation, follow the repository's root `AGENTS.md` instead, and ignore the rule about `Scenarios.java` below.
+These instructions are for helping workshop attendees diagnose the running shop. When you are asked to change the sample's code, tests or documentation, follow the repository's root `AGENTS.md` instead, and ignore the rule about `Scenarios.java` and the solutions below.
 
 ## How to answer
 
@@ -11,7 +11,7 @@ These instructions are for helping workshop attendees diagnose the running shop.
 - An HTTP request starts a new trace and a new correlation id. A command from outside the shop, such as the sandbox provider's or warehouse's answer or a worker's timeout, takes over the trace and the correlation id of the last event in the stream it changes. So the events it causes join that stream's flow, and its own trace holds only the request.
 - Commands aren't stored. Their ids are on the spans (`messaging.message.id`, `messaging.message.correlation_id`, `messaging.message.causation_id`), not in the database.
 - Every server below is read-only. Don't try to change data. When a message has to be sent again, tell the person to do it in Springwolf UI (<http://localhost:8080/springwolf/asyncapi-ui.html>), with the message's `correlationId`, `causationId` and `customerId` in its headers, so it joins the flow it belongs to.
-- While you diagnose, don't read `src/main/java/io/eventdriven/ecommerce/workshop/Scenarios.java`. It names the faults of the exercises, so reading it spoils them. Diagnose from what the running shop shows.
+- While you diagnose, don't read `src/main/java/io/eventdriven/ecommerce/workshop/Scenarios.java` or the exercises' `SOLUTION.md` files in `workshop/`. They name the faults and the answers, so reading them spoils the exercises. When you search the repository, leave them out. Diagnose from what the running shop shows.
 
 ## Where the documentation is
 
