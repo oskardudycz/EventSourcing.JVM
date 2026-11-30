@@ -38,7 +38,7 @@ Or, with a JDK, run the shop and the shopper from your local code, next to the s
 
 ## Tasks
 
-Use your own purchases for task 1. Springwolf UI (<http://localhost:8080/springwolf/asyncapi-ui.html>) has a **Publish** button on each message: edit the example payload and publish it on the bus. The ids are URNs, for example `urn:ecommerce:order:<customer id>-1` and `urn:ecommerce:payment:<customer id>-1`. Times are ISO dates, such as `2026-11-28T10:00:00Z`. Tempo needs a few seconds before a new span shows up in a search.
+Use your own purchases for task 1. Springwolf UI (<http://localhost:8080/springwolf/asyncapi-ui.html>) has a **Publish** button on each message: edit the example payload and publish it on its channel. The ids are URNs, for example `urn:ecommerce:order:<customer id>-1` and `urn:ecommerce:payment:<customer id>-1`. Times are ISO dates, such as `2026-11-28T10:00:00Z`. Tempo needs a few seconds before a new span shows up in a search.
 
 ### 1. Send duplicates yourself
 

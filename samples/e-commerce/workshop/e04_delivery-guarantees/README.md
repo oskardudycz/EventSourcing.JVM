@@ -49,7 +49,7 @@ This task shows at-least-once delivery.
 Dan pays, and everything looks normal: his order completes.
 
 1. Find Dan's `PaymentAuthorized` on [`payments-responses`](http://localhost:8090/ui/clusters/e-commerce/all-topics/payments-responses/messages) in [Kafbat UI](http://localhost:8090): type `91f764fc-d6d1-4d77-8778-cea8806936de-1` in **Search**. How many records are there, and with which `messageId`?
-2. Find the error in Loki, with [`{service_name="e-commerce"} |= "failed"`][loki-failed]. What failed, and what did the subscription do next?
+2. Find the error in Loki, with [`{service_name="e-commerce"} |= "failed"`][loki-failed]. What failed, and what did it do next?
 3. Find the `forward PaymentExternalEventForwarder` spans of Dan's payment in Tempo, with [`{ name = "forward PaymentExternalEventForwarder" && span.customerId = "91f764fc-d6d1-4d77-8778-cea8806936de" }`][dan]. Did they fail?
 4. Did the orders module record the authorization twice? Check the order stream, with the [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one stream, with their metadata" in [pgweb](http://localhost:8081) and `'Order-91f764fc-d6d1-4d77-8778-cea8806936de-1'`, and the stream versions before and after on the `command.handle` spans of its `RecordOrderPaymentAuthorization` commands.
 5. Explain why the message went out twice. Did it do any harm, and what shows it?
