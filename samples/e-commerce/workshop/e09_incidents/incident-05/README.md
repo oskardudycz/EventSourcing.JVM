@@ -23,7 +23,7 @@ The customer shops 30 seconds after the shopper starts. Their first order is `Or
 Start from the symptom, as [Working on an incident](../../README.md#working-on-an-incident) describes. In a group, split the work: some of you look in the browser tools while the others ask the agent. On your own, look in the browser tools first.
 
 1. Find out in the browser tools what happened to this purchase. Note where you saw each thing.
-2. Ask the agent the question below twice: first with only the `grafana` MCP server turned on, then with all four. In Claude Code, turn servers on and off with `/mcp`. In Codex and OpenCode, do it in their config file.
+2. Ask the agent the question below twice: first with only the `grafana` MCP server turned on, then with all four. Ask each time in a new session, so the second answer doesn't build on the first. In Claude Code, turn servers on and off with `/mcp`. In Codex and OpenCode, do it in their config file.
 
    > Why did this customer's package leave the warehouse without us getting the money? The customer is `9c16a4bd-9c50-46da-8269-03392c1112a4`. Answer from evidence.
 
