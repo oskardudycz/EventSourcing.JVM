@@ -74,7 +74,10 @@ public class OrdersController {
                 @ApiResponse(
                         responseCode = "304",
                         description = "No version newer than the one in If-None-Match arrived within a second."),
-                @ApiResponse(responseCode = "404", description = "The customer has no such order."),
+                @ApiResponse(
+                        responseCode = "404",
+                        description =
+                                "The customer has no such order yet. Right after a checkout, the order may still be on its way: ask again for a few seconds."),
                 @ApiResponse(
                         responseCode = "503",
                         description =
