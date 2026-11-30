@@ -31,7 +31,7 @@ Start from the symptom, as [Working on an incident](../../README.md#working-on-a
 
 ## Wrap up
 
-Agree on three things: what happened, whether anything needs to change, and what shows it. Then say what has to happen for the order pages to update again.
+Agree on three things: what happened, whether anything needs to change, and what shows it. Then say what has to happen for the order pages to update again, and what else stopped working because of it.
 
 Then read the solution.
 
