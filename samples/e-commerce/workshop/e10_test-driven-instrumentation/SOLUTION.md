@@ -1,4 +1,4 @@
-# Exercise 10: Tests, the solution
+# Exercise 10: Test-driven instrumentation, the solution
 
 Words from the kit's list used here: [trace context](../README.md#trace-context), [correlation id and causation id](../README.md#correlation-id-and-causation-id).
 
@@ -9,7 +9,7 @@ Words from the kit's list used here: [trace context](../README.md#trace-context)
 The test starts from an order with an open checkout. When the provider confirms the payment, it checks:
 
 - the messages published, in order;
-- the trace, as a tree of spans from the provider's request down to `handle RequestFulfillment` (`expectTrace`);
+- the trace, as a tree of spans from the customer's `checkout-session` request down to `handle RequestFulfillment` (`expectTrace`). The provider's confirmation comes from outside the shop, so it continues the trace of the payment's last event, the one that request started;
 - that every span of the trace has the same correlation id, and sits below the span that handled the message that caused it (`expectCorrelatedTrace`);
 - the events stored;
 - a business metric;

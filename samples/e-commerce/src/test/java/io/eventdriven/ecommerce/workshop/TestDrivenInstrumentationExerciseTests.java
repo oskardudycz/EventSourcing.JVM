@@ -36,7 +36,7 @@ import org.springframework.test.context.ActiveProfiles;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureTracing
 @Import({OutsideWorld.class, InMemorySpansConfiguration.class, RecordedEventsConfiguration.class})
-public class TestsExerciseTests extends ApiE2ESpecification {
+public class TestDrivenInstrumentationExerciseTests extends ApiE2ESpecification {
     private static final Duration authorizationValidity = Duration.ofDays(7);
 
     @Autowired

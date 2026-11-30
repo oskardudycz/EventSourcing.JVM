@@ -30,7 +30,7 @@ Do them in this order. Each folder has a `README.md` with the exercise, and a `S
 - **7. [Compensation and deadlines](./e07_compensation-and-deadlines/):** a step that fails after others succeeded, a charge refused after the package left, and a warehouse that never answers.
 - **8. Events versioning** comes in a later version of the kit.
 - **9. [Incidents](./e09_incidents/):** a ticket with a symptom only, for a case from the exercises above: [incident-01](./e09_incidents/incident-01/), [incident-02](./e09_incidents/incident-02/), [incident-03](./e09_incidents/incident-03/), [incident-04](./e09_incidents/incident-04/), [incident-05](./e09_incidents/incident-05/), [incident-06](./e09_incidents/incident-06/). You check the agent's answer against the evidence, with one MCP server and with all of them.
-- **10. [Tests](./e10_tests/):** tests that check a purchase's trace and its ids, and why one check isn't enough.
+- **10. [Test-driven instrumentation](./e10_test-driven-instrumentation/):** tests that check a purchase's trace and its ids, and why one check isn't enough.
 
 ## Working through an exercise
 
