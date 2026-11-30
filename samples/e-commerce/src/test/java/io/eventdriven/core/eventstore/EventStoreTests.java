@@ -565,10 +565,12 @@ public abstract class EventStoreTests {
 
         eventStore().append(streamId, new ItemAdded(cartId, "hoodie"));
 
-        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
-            eventStore().whenCaughtUp(Duration.ofSeconds(1), name::equals);
-            assertThat(received).containsExactly(new ItemAdded(cartId, "hoodie"));
-        });
+        await().atMost(Duration.ofSeconds(30))
+                .ignoreException(IllegalStateException.class)
+                .untilAsserted(() -> {
+                    eventStore().whenCaughtUp(Duration.ofSeconds(1), name::equals);
+                    assertThat(received).containsExactly(new ItemAdded(cartId, "hoodie"));
+                });
         assertThat(meters().find("messaging.dead_lettered")
                         .tag("messaging.destination.name", name)
                         .counter())
