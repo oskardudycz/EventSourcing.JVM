@@ -314,9 +314,16 @@ Follow the instructions in exercises folders. See the [workshop README](./worksh
 The kit runs the [e-commerce sample](./samples/e-commerce/) and makes it go wrong on purpose, the same way on every machine: lost trace context, duplicates, a broker outage, dead letters, a stuck subscription. A shopper keeps buying, so the dashboards and alerts have traffic. You find out what happened with the browser tools (Grafana, Kafbat UI, the RabbitMQ management UI, pgweb, EventCatalog, Swagger, Springwolf) and with an AI agent that reads the same data through read-only MCP servers. You need only Docker. See the [kit's README](./samples/e-commerce/workshop/) for setup.
 
 1. [Tools](./samples/e-commerce/workshop/e01_tools/).
-2. [Correlation](./samples/e-commerce/workshop/e02_correlation/).
-3. [Idempotency](./samples/e-commerce/workshop/e03_idempotency/).
-4. [Delivery guarantees](./samples/e-commerce/workshop/e04_delivery-guarantees/).
+2. [Integration](./samples/e-commerce/workshop/e02_integration/).
+3. [Observability](./samples/e-commerce/workshop/e03_observability/).
+4. [Idempotency](./samples/e-commerce/workshop/e04_idempotency/).
+5. [Delivery guarantees](./samples/e-commerce/workshop/e05_delivery-guarantees/).
+6. [Concurrency and consistency](./samples/e-commerce/workshop/e06_concurrency-and-consistency/).
+7. [Ordering](./samples/e-commerce/workshop/e07_ordering/).
+8. [Compensation and deadlines](./samples/e-commerce/workshop/e08_compensation-and-deadlines/).
+9. Events versioning, in a later version of the kit.
+10. [Incidents](./samples/e-commerce/workshop/e10_incidents/).
+11. [Test-driven instrumentation](./samples/e-commerce/workshop/e11_test-driven-instrumentation/).
 
 ## [Build Your Own Event Store Self-Paced Kit](./workshops/build-your-own-event-store/)
 

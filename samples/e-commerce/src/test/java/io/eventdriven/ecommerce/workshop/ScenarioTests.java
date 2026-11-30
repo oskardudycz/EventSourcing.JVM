@@ -59,6 +59,7 @@ public class ScenarioTests {
             new FaultTimings(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofSeconds(1));
     private static final List<String> exercises = List.of(
             "tools",
+            "integration",
             "observability",
             "idempotency",
             "delivery-guarantees",
@@ -154,7 +155,7 @@ public class ScenarioTests {
         assertThat(scenario.customers()).hasSize(1);
         assertThat(running.switches()).as("switches the page shows").isEmpty();
         assertThat(running.offersTheSlowView()).isFalse();
-        for (var exercise : exercises.subList(1, 7))
+        for (var exercise : exercises.subList(1, 8))
             assertThat(describe(scenario)).doesNotContainIgnoringCase(exercise);
     }
 
