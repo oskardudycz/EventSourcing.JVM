@@ -241,7 +241,7 @@ Gradle starts a second copy of the application on port 18086, saves its document
 
 ![The catalog's home page](./assets/howto/10-eventcatalog-home.png)
 
-The catalog shows the E-Commerce domain with four subdomains, one for each module. Each subdomain is a bounded context. **Top level diagrams** › **System Context Diagram** is the context map: the contexts, the customer and the two outside systems, with the pattern of each relationship. The E-Commerce page explains the patterns.
+The catalog shows the E-Commerce domain with four subdomains, one for each module. Each subdomain is a bounded context. **Domains** › **E-Commerce** › **Diagrams** › **Context map** is the context map: the contexts and the two outside systems, with the pattern on each side of every relationship. The E-Commerce page explains the patterns. **Top level diagrams** › **System Context Diagram** draws the same contexts as systems, with the customer who uses them.
 
 ![The context map in the catalog](./assets/howto/16-eventcatalog-context-map.png)
 

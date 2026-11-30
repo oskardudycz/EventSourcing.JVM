@@ -114,6 +114,7 @@ const sorted = (names) => [...names].sort();
 
 const screenshots = process.env.SCREENSHOTS_DIR ?? 'test-results/screenshots';
 const screenshot = (page, name) => page.screenshot({ path: `${screenshots}/${name}.png`, fullPage: true });
+const diagramScreenshot = (diagram, name) => diagram.screenshot({ path: `${screenshots}/${name}.png` });
 
 async function sidebarSection(page, title) {
   const header = page.getByRole('button', { name: title, exact: true });
@@ -149,7 +150,42 @@ test('header links to the repository', async ({ page }) => {
 const contexts = ['shopping-carts', 'orders', 'payments', 'shipments'];
 const moduleOf = (serviceId) => serviceId.replace(/-service$/, '');
 
-test('system context map draws the bounded contexts, the customer and the outside systems with their patterns', async ({ page }) => {
+test.describe('diagrams', () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test('context map, listed under Diagrams on the domain page, draws the bounded contexts, the outside systems and the pattern on each side of every relationship', async ({ page }) => {
+    await page.goto('/docs/domains/e-commerce/1.0.0');
+    const diagrams = page.getByRole('button', { name: 'Diagrams', exact: true });
+    const contextMap = page.locator('a[title="Context map"]');
+    await expect(diagrams).toBeVisible();
+    if (!(await contextMap.isVisible())) await diagrams.click();
+    await contextMap.click();
+    await expect(page).toHaveURL(/\/diagrams\/context-map\/1\.0\.0/);
+
+    const map = page.locator('svg[id^="mermaid"]').first();
+    for (const context of ['Shopping carts', 'Orders', 'Payments', 'Shipments', 'Payment provider', 'Fulfillment service']) {
+      await expect(map).toContainText(context);
+    }
+    for (const pattern of ['Upstream', 'Downstream', 'Supplier', 'Customer', 'OHS + PL', 'ACL (OrderSaga)', 'ACL (PaymentGateway)', 'ACL (FulfillmentService)']) {
+      await expect(map).toContainText(pattern);
+    }
+    await diagramScreenshot(map, '16-eventcatalog-context-map');
+  });
+
+  test('domain diagram draws the bounded contexts and the messages between them', async ({ page }) => {
+    await page.goto('/visualiser/domains/e-commerce/1.0.0?animate=false');
+
+    const diagram = page.locator('.react-flow');
+    for (const context of ['Shopping carts', 'Orders', 'Payments', 'Shipments']) {
+      await expect(diagram.locator('.react-flow__node').filter({ hasText: context }).first()).toBeVisible();
+    }
+    await expect(diagram).toContainText('ShoppingCartCheckedOut');
+    await expect(diagram).toContainText('invokes');
+    await diagramScreenshot(diagram, '17-eventcatalog-domain-diagram');
+  });
+});
+
+test('system context diagram draws the bounded contexts as systems, with the customer and the outside systems', async ({ page }) => {
   await page.goto('/visualiser/system-context-map');
 
   const map = page.locator('.react-flow');
@@ -159,9 +195,6 @@ test('system context map draws the bounded contexts, the customer and the outsid
   for (const pattern of ['upstream/downstream', 'supplier → customer', 'OHS + PL', 'ACL (OrderSaga)', 'ACL (PaymentGateway)', 'ACL (FulfillmentService)']) {
     await expect(map).toContainText(pattern);
   }
-  await page.setViewportSize({ width: 1800, height: 900 });
-  await page.getByRole('button', { name: /fit view/i }).first().click().catch(() => {});
-  await screenshot(page, '16-eventcatalog-context-map');
 });
 
 for (const service of contexts) {
@@ -261,18 +294,6 @@ test('events listing shows who produces and who consumes each event', async ({ p
     await expect(row).toContainText(event.consumer);
   }
   await screenshot(page, '12-eventcatalog-events');
-});
-
-test('domain diagram draws the bounded contexts and the messages between them', async ({ page }) => {
-  await page.goto('/visualiser/domains/e-commerce/1.0.0');
-
-  const diagram = page.locator('.react-flow');
-  for (const context of ['Shopping carts', 'Orders', 'Payments', 'Shipments']) {
-    await expect(diagram.locator('.react-flow__node').filter({ hasText: context }).first()).toBeVisible();
-  }
-  await expect(diagram).toContainText('ShoppingCartCheckedOut');
-  await expect(diagram).toContainText('invokes');
-  await screenshot(page, '17-eventcatalog-domain-diagram');
 });
 
 const aggregates = {
