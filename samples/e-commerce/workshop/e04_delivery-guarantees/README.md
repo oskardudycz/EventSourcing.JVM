@@ -65,7 +65,7 @@ Compare the times of the two forward spans with the time of the error in Loki.
 
 ### 2. Eva's order stays in Processing
 
-This task shows retries and [dead letters](../README.md#dead-letter).
+This task shows [retries](../README.md#retry-policy) and [dead letters](../README.md#dead-letter).
 
 Eva checks out and pays. Her order stays in **Processing**. The provider holds her money for 10 minutes after she pays, so you have until about 11 minutes after the shopper started.
 
