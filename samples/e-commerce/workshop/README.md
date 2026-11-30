@@ -12,6 +12,7 @@ You then find out what happened: by hand in the browser tools, and with an AI ag
     - [Working on an incident](#working-on-an-incident)
   - [What you need](#what-you-need)
   - [Start the workshop](#start-the-workshop)
+  - [Clean up](#clean-up)
   - [The browser tools](#the-browser-tools)
   - [Finding a purchase](#finding-a-purchase)
   - [The agent and its MCP servers](#the-agent-and-its-mcp-servers)
@@ -95,6 +96,32 @@ docker compose --profile workshop down -v
 
 The first start pulls the images, which takes a few minutes. [HOWTO.md](../HOWTO.md#start-it-with-docker-only) has the details: the image tag, building the images locally, and the port variables.
 
+## Clean up
+
+To stop the workshop, press Ctrl+C in the terminal where it runs. That stops the containers but keeps them, with their data, so the next start is quick.
+
+To remove the containers and their network as well, keeping the images, run this in `samples/e-commerce`:
+
+```shell
+docker compose --profile all --profile workshop down -v --remove-orphans
+```
+
+`-v` also removes the data: the stored events, the views, the topics and the queues.
+
+When you're done with the workshop, also remove the images it pulled and built, about 3 GB:
+
+```shell
+docker compose --profile all --profile workshop down -v --remove-orphans --rmi all
+```
+
+If you started the shop with `./gradlew workshop`, Gradle keeps a background process running after you stop it. Stop it with:
+
+```shell
+./gradlew --stop
+```
+
+Check that nothing is left with `docker compose --profile all --profile workshop ps -a`: it should list no containers.
+
 ## The browser tools
 
 | Tool | Address | What you find there |
@@ -155,8 +182,9 @@ The result is a table of traces, newest first. Click a trace id to open the trac
 | `stream_position` | the event's place in its stream, from 0 |
 | `global_position` | its place among all stored events |
 | `message_type` | the event's Java class, ending with its name, such as `OrderEvent$OrderPlaced` |
+| `message_id` | the event's own id. A message that this event caused has it as its `causationId` |
 | `message_data` | what the event says, as JSON |
-| `message_metadata` | its ids: `correlationId`, `causationId`, `customerId`, `traceId` and `spanId` |
+| `message_metadata` | the ids it carries, as JSON: `correlationId`, `causationId`, `customerId`, `traceId` and `spanId`. The saved queries also show the first two as the columns `correlation_id` and `causation_id` |
 
 You don't need to write SQL. pgweb has saved queries: open the **Query** tab, click **Template**, and pick one. It fills the editor; press **Run Query**.
 

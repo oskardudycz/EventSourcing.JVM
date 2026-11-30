@@ -97,7 +97,7 @@ Read `captureBefore` in Kim's payment stream, and search [Tempo][tempo] for span
 
 This task is about what happens when the thing that wakes a process up comes twice, or too early.
 
-1. Publish `ExpirePaymentAuthorization` for Kim's payment again in Springwolf UI, with the current time in `expiredAt`, as the worker does. What is appended?
+1. Publish `ExpirePaymentAuthorization` for Kim's payment again in Springwolf UI, with the current time in `expiredAt`, the way the shop sends it itself when the provider's hold has passed. What is appended?
 2. Publish it for an authorized payment whose `captureBefore` hasn't passed yet, again with the current time in `expiredAt`. What is appended? What would a command with a later `expiredAt` do?
 
 <details>

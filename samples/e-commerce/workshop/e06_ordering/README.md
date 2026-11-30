@@ -136,7 +136,7 @@ This task is about the order a queue holds and the order it is handled in.
 <details>
 <summary>Hint</summary>
 
-Ask which of a purchase's messages could be on one queue at the same time. For a failing message, look at the queue's **Features** in the RabbitMQ management UI, and again at what exercise 4 showed for Eva.
+Ask which of a purchase's messages could be on one queue at the same time. For a failing message, look at the queue's **Features** in the RabbitMQ management UI, and at what happens to the messages behind one that went to the [dead letters](../README.md#dead-letter).
 
 </details>
 
