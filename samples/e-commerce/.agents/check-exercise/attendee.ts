@@ -6,7 +6,7 @@ const [exercise, bus = 'kafka'] = process.argv.slice(2);
 if (!exercise) {
   console.error(`usage: node .agents/check-exercise/attendee.ts <exercise folder, such as e02_integration> [kafka|rabbitmq]
 Claude Code plays an attendee who does the exercise with curl and the MCP servers, then compares with SOLUTION.md.
-It can take up to 40 minutes. The run goes to OUT, by default build/agent-checks.`);
+It takes about 10 minutes and stops at $5. The run goes to OUT, by default build/agent-checks.`);
   process.exit(2);
 }
 
@@ -24,6 +24,8 @@ const code = await run(
     '--output-format',
     'stream-json',
     '--verbose',
+    '--max-budget-usd',
+    '5',
     '--allowedTools',
     'mcp__grafana',
     'mcp__postgres',
@@ -35,6 +37,6 @@ const code = await run(
     'Bash(curl:*)',
   ],
   output,
-  40,
+  20,
 );
 console.log(`Exit ${code}. Read it with: node .agents/check-exercise/steps.ts ${output}`);

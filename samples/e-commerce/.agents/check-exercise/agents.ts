@@ -11,6 +11,19 @@ export function mcpConfigFor(config: McpConfig, servers: string[]): McpConfig {
   };
 }
 
+export function factsToCheckOf(solution: string): string {
+  const start = solution.indexOf('## Asking the agent');
+  if (start < 0) return '';
+
+  const end = solution.indexOf('\n## ', start + 1);
+  return solution
+    .slice(start, end < 0 ? undefined : end)
+    .split('\n')
+    .filter((line) => !/^\[[^\]]+\]: /.test(line))
+    .join('\n')
+    .trim();
+}
+
 export function questionsOf(readme: string, customerId?: string): string[] {
   const start = readme.indexOf('## Ask the agent');
   if (start < 0) return [];
@@ -53,6 +66,8 @@ export function claudeArgs(question: string, mcpConfig: string, servers: string[
     '--output-format',
     'stream-json',
     '--verbose',
+    '--max-budget-usd',
+    '2',
     '--allowedTools',
     ...servers.map((server) => `mcp__${server}`),
     'Read',
@@ -106,7 +121,14 @@ export function firstId(jsonl: string, key: string): string | undefined {
   return undefined;
 }
 
-export type Steps = { calls: string[]; errors: number; answer?: string; turns?: number; durationMs?: number };
+export type Steps = {
+  calls: string[];
+  errors: number;
+  answer?: string;
+  turns?: number;
+  durationMs?: number;
+  costUsd?: number;
+};
 
 export function stepsOf(jsonl: string): Steps {
   const steps: Steps = { calls: [], errors: 0 };
@@ -122,6 +144,7 @@ export function stepsOf(jsonl: string): Steps {
       steps.answer = entry.result as string;
       steps.turns = entry.num_turns as number;
       steps.durationMs = entry.duration_ms as number;
+      steps.costUsd = entry.total_cost_usd as number;
     }
   }
   return steps;

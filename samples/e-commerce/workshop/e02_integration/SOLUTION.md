@@ -27,7 +27,7 @@ Read more: [Internal and external events, or how to design event-driven API](htt
 
 **What you find**
 
-- The spans `forward PaymentExternalEventForwarder` and `forward ShoppingCartExternalEventForwarder` published your payment's answers and your cart's checkout. Each sits under the `handle` span of one stored event, such as `handle PaymentAuthorized`, next to a `project PaymentSummaries` or `project ShoppingCartSummaries` span that ran first. "Subscription checkpoints" lists `payments-external` and `shopping-carts-external`: the store subscriptions that run both.
+- The spans `forward PaymentExternalEventForwarder` and `forward ShoppingCartExternalEventForwarder` published your payment's answers and your cart's checkout. Each sits under the `handle` span of one stored event, such as `handle PaymentAuthorized`. The cart's `project ShoppingCartSummaries` runs first under the same parent as its forward span, because the summary is updated from `ShoppingCartCheckedOut` too. The payment's `project PaymentSummaries` runs only under `handle PaymentAuthorizationRequested`, in the checkout's trace, long before the forward spans: that event is the only one with the `referenceId`, so it's the only one the summary needs. The `PaymentAuthorized` itself gets one `handle` span for each subscription that reads it, such as `project AuthorizedPayments` under one and the forward under another. "Subscription checkpoints" lists `payments-external` and `shopping-carts-external`: the store subscriptions that run both. The spans don't carry the subscription's name; the code below does.
 - `referenceId` is in the table `payment_summary`: one row per payment, with its `payment_id_value` and its `reference_id`. The cart's customer, products and total are in `shopping_cart_summary`.
 - A declined card's payment ends with `PaymentTimedOut` in its stream, and its answer on `payments-responses` is `PaymentFailed`, with `referenceId`, `paymentId` and `failedAt`. `PaymentAuthorizationExpired`, when the provider's hold runs out before the charge, and `PaymentCaptureFailed`, when the provider refuses the charge, become the same `PaymentFailed`.
 - The sold-out product's shipment stores `ProductWasOutOfStock`, and the rejected one stores `FulfillmentRejected`. Both are published as `ShipmentFailed`, with a `reason`: `ProductsOutOfStock` or `FulfillmentRejected`. The first order says **Out of stock** and offers to cancel; the second is canceled, and its stock released.
@@ -70,7 +70,7 @@ Read more: [Internal and external events, or how to design event-driven API](htt
 - Your payment's answers on `payments-responses` have the **Key** `ecommerce.order.<customer id>-1`: your order id, `urn:ecommerce:order:<customer id>-1`, without `urn:` and with dots.
 - `orders-payments-responses` holds copies of the records on `payments-responses` whose key starts with `ecommerce.order.`, your two among them. The consumer group `orders-payments-responses-payments-responses-routing` reads `payments-responses` and writes the copies; the group `orders-payments-responses` reads the copies and hands them to the orders module.
 - `payments-requests` has your order's `AuthorizePayment` and, later, its `CapturePayment`, both with the key `ecommerce.payment.<customer id>-1`, made from the payment's id: payments' commands are routed by the payment they are about. Its queue has no topic of its own: the group `payments-requests` reads the channel's topic directly.
-- `payments-internal` has `ConfirmPaymentAuthorization` and `ConfirmPaymentCapture`, sent by the sandbox payment provider, and, for other payments, `TimeOutPayment` from the payments module's workers. They are commands to the payments module from outside the shop or from its own workers, not its internal events.
+- `payments-internal` has `ConfirmPaymentAuthorization` and `ConfirmPaymentCapture`, sent by the sandbox payment provider. The provider runs inside the shop and confirms a capture right away, so the `ConfirmPaymentCapture` send span sits under `react CaptureGatewayClient`, the payments module's call to the provider; and, for other payments, `TimeOutPayment` from the payments module's workers. They are commands to the payments module from outside the shop or from its own workers, not its internal events.
 - On RabbitMQ, the exchange `payments-responses` has one binding: the queue `orders-payments-responses`, with the routing key `ecommerce.order.*`. The exchange `payments-requests` binds the queue `payments-requests` with `#`.
 - For a refunds module, payments would change nothing. Refunds would send its requests with its own URN as `referenceId`, such as `urn:ecommerce:refund:42`, and bind its own queue to `payments-responses` with `ecommerce.refund.*`.
 
@@ -109,15 +109,26 @@ Don't add the customer and the products to `PaymentCaptured`. Payments doesn't k
 
 What loyalty needs is "an order was paid", with its customer and products. That fact belongs to the orders module, which records `OrderPaymentCaptured` and knows the customer and the products. Orders publishes no external events today, because nobody needed one. Loyalty is the first reader, so orders would add an external event, such as `OrderPaid`, with what loyalty needs, a forwarder with its summary, and a channel `orders-external` that loyalty binds its own queue to.
 
-## Ask the agent
+## Asking the agent
 
 **Which events stayed in, which went out.** The `postgres` server reads the payment's stream in `messages`; the `kafbat` server reads `payments-responses` with the records' `__TypeId__` headers; the `grafana` server finds the `forward PaymentExternalEventForwarder` spans. On RabbitMQ, the `rabbitmq` server can't show delivered messages, so the agent has to use the spans.
 
-Check its answer against these facts: `PaymentAuthorizationRequested`, `CheckoutSessionCreated` and `PaymentCaptureRequested` stayed in; `PaymentAuthorized` and `PaymentCaptured` were published by `PaymentExternalEventForwarder`, as a different class with `referenceId` and without `captureBefore`.
+Check its answer against these facts:
+
+- `PaymentAuthorizationRequested`, `CheckoutSessionCreated` and `PaymentCaptureRequested` stayed in the payments module: they are in `messages`, and nothing on `payments-responses` has their `message_id` as its `causationId`.
+- `PaymentAuthorized` and `PaymentCaptured` were published, each by a `forward PaymentExternalEventForwarder` span under the `handle` span of the stored event, and each record's `causationId` is that stored event's `message_id`.
+- The published events are a different class, `PaymentExternalEvent`, in the `__TypeId__` header. They carry `referenceId`, which the stored `PaymentAuthorized` and `PaymentCaptured` don't, and the published `PaymentAuthorized` has no `captureBefore`.
+- The forwarder takes `referenceId` from the `payment_summary` table. No span shows that read, so an answer that says so has to point at the table's row or the code, not at a span.
 
 **How `PaymentAuthorized` got to orders.** The `kafbat` server shows the record's key on `payments-responses`, its copy on `orders-payments-responses`, and the two consumer groups; on RabbitMQ, the `rabbitmq` server shows the queue `orders-payments-responses` and its binding.
 
-Check its answer against these facts: the channel is `payments-responses`, the queue `orders-payments-responses`, the routing key `ecommerce.order.<customer id>-1`, made from the `referenceId`, and the binding `ecommerce.order.*`. On Kafka, a routing consumer copies the record to the queue's topic; on RabbitMQ, the exchange does.
+Check its answer against these facts:
+
+- The channel is `payments-responses`.
+- The queue is `orders-payments-responses`.
+- The routing key is `ecommerce.order.<customer id>-1`, the record's key on Kafka. It is made from the `referenceId`, `urn:ecommerce:order:<customer id>-1`, not from the payment id.
+- The binding is `ecommerce.order.*`.
+- On Kafka, the consumer group `orders-payments-responses-payments-responses-routing` copies the record, with its key and headers, to the topic `orders-payments-responses`, and the consumer group `orders-payments-responses` reads it from there. On RabbitMQ, the exchange `payments-responses` puts the message into the queue, with no copy and no extra consumer.
 
 ## Wrap up
 
