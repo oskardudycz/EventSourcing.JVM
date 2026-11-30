@@ -35,6 +35,7 @@ public class WorkshopDocsTests {
             Map.entry("trace-context", List.of("trace context")),
             Map.entry("outbox-pattern", List.of("outbox")),
             Map.entry("store-subscription-and-checkpoint", List.of("store subscription")),
+            Map.entry("retry-policy", List.of("retry policy")),
             Map.entry("dead-letter", List.of("dead letter", "dead-letter")),
             Map.entry("our-facts-and-their-rumours", List.of("rumour")),
             Map.entry("summary-event", List.of("summary event")),
