@@ -8,16 +8,16 @@ The customer is Pia. Her case is the slow view of [exercise 5](../../e05_concurr
 
 Pia's order was placed and stored right away. The order page doesn't read the stored events, though. It reads a view, the order statuses, which a store subscription builds from the events a moment later. For Pia, writing to that view takes 10 seconds each time. So for a while, the order existed, but the view didn't show it yet, and the page said "Your order is being placed".
 
-The PostgreSQL event store feeds all its subscriptions from one thread, so every subscription waited for each of those writes, the saga's among them. Pia's next events were stored 10 seconds apart, and other customers' orders were placed late: their carts were checked out, and their `OrderPlaced` came up to 20 seconds after. Until then, `OrderStatus` in the web API answered `404 Not Found` for their orders: the order had no events yet. One customer checked out at 08:25:12 on our run, and got `404` five times before their order was placed at 08:25:30. Their order page said "Your order is being placed".
+The PostgreSQL event store feeds all its subscriptions from one thread, so every subscription waited for each of those writes, the saga's among them. Pia's next events were stored 10 seconds apart, and other customers' orders were placed late: their carts were checked out, and their `OrderPlaced` came up to 20 seconds after. Until then, `OrderStatus` in the web API answered `404 Not Found` for their orders: the order had no events yet. One customer checked out at 08:25:12 on our run, and got `404` five times before their order was placed at 08:25:30. Their order page said "Your order is being placed". The same happened one step earlier: the web API finds a customer's open cart in a view too, so four customers who had just added a product got `404` on their checkout, "The customer has no open cart", until that view caught up.
 
 ## How you can see it
 
-- **pgweb:** Pia's order events are in `messages` from the start. Her row in `order_status` comes about 10 seconds later.
+- **pgweb:** Pia's order events are in `messages` from the start. If you look while it happens, her row in `order_status` comes about 10 seconds later; the view keeps no time of its own, so later you see only the events' times.
 - **Tempo:** in the trace of Pia's checkout, `PlaceOrder` moves her order stream from version -1 to 0: the order is stored. Then the `handle OrderPlaced` span of `order-statuses` takes 10 seconds, though its `project OrderStatuses` takes a few milliseconds.
 - **Swagger UI:** while the view is behind, `OrderStatus` answers `503` with a `Retry-After` header, and then answers with the order once the view has caught up.
 - **Tempo:** the `GET /customers/{customerId}/orders/{orderId}` spans with `status` `404`, each about a second long, for other customers who had just checked out. Their order streams start later, in pgweb.
 - **The shop:** the order page says "Your order is being placed" and updates by itself when the view catches up.
-- **Grafana:** **Subscription lag** shows `order-statuses` falling behind, and the other subscriptions of the event store with it.
+- **Grafana:** **Subscription lag** shows `order-statuses` falling behind, and the other subscriptions of the event store with it. **Views falling behind** fires only when the lag stays over 5 seconds for a minute, so for this slowdown of about a minute and a half it fires briefly, if at all. **HTTP errors** goes Pending from the `503`s and doesn't fire. The logs have no warning or error: nothing failed, it was only slow.
 
 ## Does anything need to change?
 

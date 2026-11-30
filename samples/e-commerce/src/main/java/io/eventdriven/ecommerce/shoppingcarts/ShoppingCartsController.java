@@ -65,7 +65,10 @@ public class ShoppingCartsController {
                 @ApiResponse(
                         responseCode = "304",
                         description = "No version newer than the one in If-None-Match arrived within a second."),
-                @ApiResponse(responseCode = "404", description = "The customer has no open cart.")
+                @ApiResponse(
+                        responseCode = "404",
+                        description =
+                                "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds.")
             })
     public ResponseEntity<Cart> get(
             @PathVariable UUID customerId,
@@ -106,7 +109,10 @@ public class ShoppingCartsController {
                         headers =
                                 @Header(name = HttpHeaders.ETAG, description = "The cart's version, such as W/\"2\"")),
                 @ApiResponse(responseCode = "400", description = "If-Match holds no version."),
-                @ApiResponse(responseCode = "404", description = "The customer has no open cart."),
+                @ApiResponse(
+                        responseCode = "404",
+                        description =
+                                "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds."),
                 @ApiResponse(responseCode = "409", description = "The cart doesn't hold that much of the product."),
                 @ApiResponse(
                         responseCode = "412",
@@ -136,7 +142,10 @@ public class ShoppingCartsController {
                                 "Accepted. The orders module places the order, and the Location header points to its status.",
                         headers = @Header(name = HttpHeaders.LOCATION, description = "The order's status")),
                 @ApiResponse(responseCode = "400", description = "If-Match holds no version."),
-                @ApiResponse(responseCode = "404", description = "The customer has no open cart."),
+                @ApiResponse(
+                        responseCode = "404",
+                        description =
+                                "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds."),
                 @ApiResponse(
                         responseCode = "409",
                         description = "Prices changed. Read the cart and check out again with its new version.",
