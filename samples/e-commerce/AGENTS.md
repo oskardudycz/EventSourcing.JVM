@@ -54,5 +54,5 @@ Kafbat UI's MCP (read-only cluster). The cluster is `e-commerce`.
 The RabbitMQ MCP server, without the tools that change anything. Connect first with `rabbitmq_broker_initialize_connection`: `broker_hostname` `rabbitmq`, `port` `5672`, `use_tls` `false`, `username` `guest`, `password` `guest`.
 
 - `rabbitmq_broker_list_queues` and `rabbitmq_broker_get_queue_info` show the queues and their depths. A queue is named after its module and channel, for example `orders-payments-responses`.
-- `rabbitmq_broker_get_messages` reads messages of a queue. Always use `ackmode` `ack_requeue_true`, so the messages stay in the queue. A dead letter is in `<queue>-dlq`; only its `x-death` header says why, without the exception text.
+- `rabbitmq_broker_get_messages` reads messages of a queue. Always use `ackmode` `ack_requeue_true`, so the messages stay in the queue. A message's headers are `__TypeId__`, `correlationId`, `causationId`, `customerId`, `traceparent`, and `baggage` with the same three ids; its `message_id` property is the message id. A dead letter is in `<queue>-dlq`; only its `x-death` header says why, without the exception text.
 - RabbitMQ keeps no consumed messages. What a queue already delivered is only on the spans.
