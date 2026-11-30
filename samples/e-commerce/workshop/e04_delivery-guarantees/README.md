@@ -48,10 +48,10 @@ This task shows at-least-once delivery.
 
 Dan pays, and everything looks normal: his order completes.
 
-1. Find Dan's `PaymentAuthorized` on `payments-responses` in Kafbat UI. How many records are there, and with which `messageId`?
-2. Find the error in Loki (Grafana › **Explore** › Loki), for example with `{service_name="e-commerce"} |= "failed"`. What failed, and what did the subscription do next?
-3. Find the `forward PaymentExternalEventForwarder` spans of Dan's payment in Tempo, with `{ name = "forward PaymentExternalEventForwarder" && span.customerId = "91f764fc-d6d1-4d77-8778-cea8806936de" }`. Did they fail?
-4. Did the orders module record the authorization twice? Check the order stream, and the stream versions before and after on the `command.handle` spans of its `RecordOrderPaymentAuthorization` commands.
+1. Find Dan's `PaymentAuthorized` on [`payments-responses`](http://localhost:8090/ui/clusters/e-commerce/all-topics/payments-responses/messages) in [Kafbat UI](http://localhost:8090): type `91f764fc-d6d1-4d77-8778-cea8806936de-1` in **Search**. How many records are there, and with which `messageId`?
+2. Find the error in Loki, with [`{service_name="e-commerce"} |= "failed"`][loki-failed]. What failed, and what did the subscription do next?
+3. Find the `forward PaymentExternalEventForwarder` spans of Dan's payment in Tempo, with [`{ name = "forward PaymentExternalEventForwarder" && span.customerId = "91f764fc-d6d1-4d77-8778-cea8806936de" }`][dan]. Did they fail?
+4. Did the orders module record the authorization twice? Check the order stream, with the [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one stream, with their metadata" in [pgweb](http://localhost:8081) and `'Order-91f764fc-d6d1-4d77-8778-cea8806936de-1'`, and the stream versions before and after on the `command.handle` spans of its `RecordOrderPaymentAuthorization` commands.
 5. Explain why the message went out twice. Did it do any harm, and what shows it?
 
 On RabbitMQ, look in Tempo for two `handle PaymentAuthorized` spans of Dan's order with one `messaging.message.id`, instead of the records.
@@ -69,8 +69,8 @@ This task shows retries and [dead letters](../README.md#dead-letter).
 
 Eva checks out and pays. Her order stays in **Processing**. The provider holds her money for 10 minutes after she pays, so you have until about 11 minutes after the shopper started.
 
-1. Find the `ReserveStock` of Eva's order on `shipments-requests` in Tempo. How many times was it handled, and how long apart?
-2. Where did the message go after the last attempt? Find it in Kafbat UI on `shipments-requests-dlt`, or in the RabbitMQ management UI in `shipments-requests-dlq`. What does it say about the reason?
+1. Find the `ReserveStock` of Eva's order on `shipments-requests` in Tempo, with [`{ name = "handle ReserveStock" && span.customerId = "3226d3c1-81d0-41bf-b7af-72f0adbfef2b" }`][eva]. How many times was it handled, and how long apart?
+2. Where did the message go after the last attempt? Find it in [Kafbat UI](http://localhost:8090) on [`shipments-requests-dlt`](http://localhost:8090/ui/clusters/e-commerce/all-topics/shipments-requests-dlt/messages), or in the [RabbitMQ management UI](http://localhost:15672) in [`shipments-requests-dlq`](http://localhost:15672/#/queues/%2F/shipments-requests-dlq). What does it say about the reason?
 3. Which alert fired?
 4. Turn Eva's fault ("The warehouse's stock check fails for Eva") off on the Developer tools page. Then publish the dead-lettered `ReserveStock` again in Springwolf UI, with the payload from the dead letter, and its `correlationId`, `causationId` and `customerId` in Springwolf's headers. They are headers of the dead letter, on Kafka and on RabbitMQ. What happens to her order? Then send her package on the Sandbox warehouse page (<http://localhost:8080/sandbox/warehouse>).
 5. Look at the events and the trace that your publish caused. Which [correlation id](../README.md#correlation-id-and-causation-id) and customer id do they carry, compared with her earlier events? What would they carry if you had left the headers out?
@@ -91,9 +91,9 @@ This task shows what happens to the events while the broker is down.
 Turn on "The message broker is unreachable for 2 minutes" on the Developer tools page. Keep shopping while it's on: check out, and try to pay an order you checked out before.
 
 1. Can you check out? Does your order appear? What happens when you pay on the sandbox page?
-2. Watch **Subscription lag** on the **Purchases** dashboard and the alert **Views falling behind** (Grafana › **Alerting**). Which subscriptions fall behind, and why only those?
-3. Find the publish errors in Loki.
-4. In pgweb, are your checkout's events in `messages`? Run the saved query "Subscription checkpoints" twice, a minute apart. Which checkpoints move, which don't?
+2. Watch **Subscription lag** on the [Purchases](http://localhost:3000/d/purchases) dashboard and the alert **Views falling behind** in the [alert rules](http://localhost:3000/alerting/list). Which subscriptions fall behind, and why only those?
+3. Find the publish errors in [Loki][loki].
+4. Are your checkout's events in `messages`? Run the [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one purchase" in [pgweb](http://localhost:8081), with your `<customer id>-<n>`. Then run the saved query "Subscription checkpoints" twice, a minute apart. Which checkpoints move, which don't?
 5. Turn the switch off, or wait for the 2 minutes to end. What happens to the orders that waited? Compare an order's `placedAt` with the time you checked out.
 6. Was any event lost? Where were the events while the broker was down, and what shows it?
 
@@ -112,10 +112,10 @@ This task shows what a [store subscription](../README.md#store-subscription-and-
 
 After the outage, turn on "The warehouse sends Finn's packages with tracking numbers longer than 255 characters" on the Developer tools page. Wait for Finn's next purchase and its package, and keep buying yourself.
 
-1. Call `OrderStatus` for Finn's order in Swagger UI. Does it show his package and its tracking number? Compare it with his order's events in pgweb.
+1. Call `OrderStatus` for Finn's order in Swagger UI. Does it show his package and its tracking number? Compare it with his order's events: the [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one purchase" in [pgweb](http://localhost:8081), with his latest order, `d71184be-e623-4535-a812-00c73266270d-<n>`.
 2. Check your own new order's page. Does it keep updating?
-3. What does Loki show for `order-statuses`, how many times, and what does the last line say? Which alert fires?
-4. In pgweb, find Finn's event in `subscription_dead_letters`. What is the reason, and where is the `order-statuses` checkpoint compared with that event ([global position](../README.md#revision-and-global-position))?
+3. What does Loki show for `order-statuses`, with [`{service_name="e-commerce"} |= "order-statuses"`][loki-order-statuses], how many times, and what does the last line say? Which alert fires?
+4. In [pgweb](http://localhost:8081), click the table `subscription_dead_letters` on the left, and find Finn's event in its rows. What is the reason, and where is the `order-statuses` checkpoint, from the saved query "Subscription checkpoints", compared with that event ([global position](../README.md#revision-and-global-position))?
 5. Turn the fault off. Does Finn's order status change? What would fix it?
 6. Explain why the subscription set Finn's event aside after three attempts instead of retrying it, what that costs, and what it would have cost to keep retrying.
 
@@ -154,3 +154,10 @@ Agree in your group:
 ## Solution
 
 [SOLUTION.md](./SOLUTION.md)
+
+[tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
+[loki]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22query%22%3A%22%7Bservice_name%3D%5C%22e-commerce%5C%22%7D%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
+[loki-failed]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22query%22%3A%22%7Bservice_name%3D%5C%22e-commerce%5C%22%7D%20%7C%3D%20%5C%22failed%5C%22%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
+[dan]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%7B%20name%20%3D%20%5C%22forward%20PaymentExternalEventForwarder%5C%22%20%26%26%20span.customerId%20%3D%20%5C%2291f764fc-d6d1-4d77-8778-cea8806936de%5C%22%20%7D%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
+[eva]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%7B%20name%20%3D%20%5C%22handle%20ReserveStock%5C%22%20%26%26%20span.customerId%20%3D%20%5C%223226d3c1-81d0-41bf-b7af-72f0adbfef2b%5C%22%20%7D%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
+[loki-order-statuses]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22query%22%3A%22%7Bservice_name%3D%5C%22e-commerce%5C%22%7D%20%7C%3D%20%5C%22order-statuses%5C%22%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D

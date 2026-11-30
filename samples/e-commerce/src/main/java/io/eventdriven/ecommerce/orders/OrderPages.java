@@ -56,6 +56,7 @@ public class OrderPages {
     public String orderStatus(@PathVariable UUID customerId, @PathVariable String orderId, Model model) {
         model.addAttribute("customerId", customerId);
         model.addAttribute("orderTail", orderId);
+        model.addAttribute("orderId", orderIdOf(orderId).value());
         model.addAttribute("orderNumber", orderIdOf(orderId).number());
 
         if (LongPolling.retryIfNotFound(() -> orderStatusOf(orderId), longPollingDeadline)
@@ -75,6 +76,7 @@ public class OrderPages {
             Model model) {
         model.addAttribute("customerId", customerId);
         model.addAttribute("orderTail", orderId);
+        model.addAttribute("orderId", orderIdOf(orderId).value());
         model.addAttribute("orderNumber", orderIdOf(orderId).number());
         var seen = ifNoneMatch == null
                 ? Long.MIN_VALUE
@@ -96,6 +98,7 @@ public class OrderPages {
                 "{\"If-None-Match\": \"%s\"}"
                         .formatted(ConditionalRead.eTagOf(status.getVersion()).replace("\"", "\\\"")));
         model.addAttribute("paymentTail", status.getPaymentId().tail());
+        model.addAttribute("paymentId", status.getPaymentId().value());
         model.addAttribute("canPayNow", status.getActions().contains(OrderAction.PayNow));
         model.addAttribute("canRetryPayment", status.getActions().contains(OrderAction.RetryPayment));
         model.addAttribute("canCancel", status.getActions().contains(OrderAction.CancelOrder));

@@ -7,6 +7,7 @@
   <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
   <title>Order status · Demo Shop</title>
   <link rel="stylesheet" th:href="@{/css/shop.css}">
+  <meta name="htmx-config" content='{"morphIgnore":["data-htmx-powered","open"]}'>
 </head>
 <body>
 <header th:replace="~{shop/fragments :: header(${customerId}, 'orders')}"></header>
@@ -16,7 +17,7 @@
   <div class="page-title">
     <div>
       <h1>Order status</h1>
-      <p class="muted" th:title="${orderTail}" th:text="'Order #' + ${orderNumber}">Order</p>
+      <details th:replace="~{shop/fragments :: ids(${orderNumber}, ${customerId}, ${orderId}, null)}"></details>
     </div>
   </div>
   <section class="card">

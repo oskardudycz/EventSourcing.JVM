@@ -6,11 +6,11 @@ In every case of this exercise, nothing needs to change. What differs is what ma
 
 ## 1. Send duplicates yourself
 
-1. **The same command again.** The `command.handle` span shows the same stream version before and after, for example `3` and `3`, and `eventdriven.command.event_count` is `0`. The order stream gets no new event. The order looks at what it has already recorded: the payment is already authorized, so recording the authorization again gives no new events. Nothing is stored, so nothing happens after it either. The order doesn't keep a list of the message ids it has handled. It decides from its own state.
+1. **The same command again.** In [Tempo][tempo], the `command.handle` span shows the same stream version before and after, for example `3` and `3`, and `eventdriven.command.event_count` is `0`. The order stream gets no new event. The [command handler](../../README.md#cross-module-processes-with-compensation) rebuilt the order's state from its stream, and that state says the payment is already authorized. So the order's decider answers with no events, and nothing is appended. Nothing is stored, so nothing happens after it either. The order doesn't keep a list of the message ids it has handled. It decides from its own state.
 
    In the code: [OrderDecider.java `recordPaymentAuthorization`](../../src/main/java/io/eventdriven/ecommerce/orders/OrderDecider.java#L47), and with no events, [CommandHandler.java:133-140](../../src/main/java/io/eventdriven/core/commands/CommandHandler.java#L133-L140) stores nothing. Read more: [Idempotent Command Handling](https://event-driven.io/en/idempotent_command_handling/), on deciding no events as the safe default, and on keeping a list of handled ids as the general fallback, with its costs.
 
-2. **A double click.** Both clicks open the same checkout session. The payment's id comes from the order's id, and the session's id from the payment's id. So the second click asks for a session that already exists, and gets it. The provider sees one payment. The payment records a new session only when it has no open one.
+2. **A double click.** Both clicks open the same checkout session. The payment's id comes from the order's id, and the session's id from the payment's id. So the second click asks for a session that already exists, and gets it. The provider sees one payment: the [sandbox payments page](http://localhost:8080/sandbox/payments) lists one `checkout-session` call. The payment records a new session only when it has no open one.
 
    In the code: [PaymentDecider.java:38-42](../../src/main/java/io/eventdriven/ecommerce/payments/PaymentDecider.java#L38-L42). Read more: [Predictable Identifiers: Enabling True Module Autonomy](https://event-driven.io/en/predictable-identifiers-enabling/), where the id works as an idempotency key.
 
@@ -26,13 +26,23 @@ In every case of this exercise, nothing needs to change. What differs is what ma
 
    In the code: [OrderSaga.java:43](../../src/main/java/io/eventdriven/ecommerce/orders/OrderSaga.java#L43) and [Order.java:210](../../src/main/java/io/eventdriven/ecommerce/orders/Order.java#L210). The sample's README explains it in [Where the steps come from](../../README.md#where-the-steps-come-from).
 
+Cases 2, 4 and 5 rest on the same chain of ids. Each module computes the next id from one it already has, so a copy, a second click or a late answer finds the record it is about:
+
+```mermaid
+flowchart LR
+    Cart["Cart<br/>urn:ecommerce:cart:&lt;customer id&gt;-1"] -- "Check out" --> Order["Order<br/>urn:ecommerce:order:&lt;customer id&gt;-1"]
+    Order -- "first payment" --> Payment1["Payment<br/>urn:ecommerce:payment:&lt;customer id&gt;-1"]
+    Order -- "Retry payment" --> Payment2["Payment<br/>urn:ecommerce:payment:&lt;customer id&gt;-1-2"]
+    Payment1 -- "Pay now" --> Session["Checkout session<br/>&lt;customer id&gt;-1"]
+```
+
 ## 2. Duplicates nobody noticed
 
 **What you find**
 
-- The orders module got Chloe's `PaymentAuthorized` **twice**: two `handle PaymentAuthorized` spans under `orders-payments-responses process`, with the same `messaging.message.id`. The trace has three more spans with that name, under the `command.handle` span of `ConfirmPaymentAuthorization`: the payments module's views `PendingPayments` and `AuthorizedPayments` and the store subscription `payments-external` handle the stored event once each. On `payments-responses`, there are two messages with the same `messageId`.
+- The orders module got Chloe's `PaymentAuthorized` **twice**, as [`{ name = "handle PaymentAuthorized" && span.customerId = "38175f0f-7049-4aba-8680-f257beb0ac19" }`][chloe] shows: two `handle PaymentAuthorized` spans under `orders-payments-responses process`, with the same `messaging.message.id`. The trace has three more spans with that name, under the `command.handle` span of `ConfirmPaymentAuthorization`: the payments module's views `PendingPayments` and `AuthorizedPayments` and the store subscription `payments-external` handle the stored event once each. On [`payments-responses`](http://localhost:8090/ui/clusters/e-commerce/all-topics/payments-responses/messages), searched for `38175f0f-7049-4aba-8680-f257beb0ac19-1`, there are two messages with the same `messageId`.
 - It handled **two** `RecordOrderPaymentAuthorization` commands. The first stored `OrderPaymentAuthorized`, and `OrderConfirmed` too if her stock was already reserved: for example from version `0` to `1`, or from `1` to `3`. The second has the same version before and after, and stored nothing.
-- Chloe's payment stream has **one** `PaymentCaptured`. That is the charge.
+- Chloe's payment stream, read with the [saved query](../README.md#stored-events-views-and-checkpoints-pgweb) "Events of one stream, with their metadata" and `'Payment-38175f0f-7049-4aba-8680-f257beb0ac19-1'`, has **one** `PaymentCaptured`. That is the charge.
 
 **Why**
 
@@ -48,7 +58,7 @@ In the code: the `412` comes from [ApiExceptionHandler.java:26-29](../../src/mai
 
 ## The ticket
 
-Nobody was charged twice. This query finds every payment with more than one charge, and it returns no rows:
+Nobody was charged twice. This query finds every payment with more than one charge, and it returns no rows. Paste it in [pgweb](http://localhost:8081)'s **Query** tab and press **Run Query**:
 
 ```sql
 select stream_id, count(*) from messages
@@ -74,3 +84,6 @@ Check its answer against these facts:
 - Finance asked about everyone, so the answer needs a query over every payment stream, not only Chloe's.
 - The charge is `PaymentCaptured`. Two deliveries of `PaymentAuthorized` are not two charges.
 - The sample keeps no list of handled message ids. The second copy stored nothing because the order was already authorized.
+
+[tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
+[chloe]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%7B%20name%20%3D%20%5C%22handle%20PaymentAuthorized%5C%22%20%26%26%20span.customerId%20%3D%20%5C%2238175f0f-7049-4aba-8680-f257beb0ac19%5C%22%20%7D%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D

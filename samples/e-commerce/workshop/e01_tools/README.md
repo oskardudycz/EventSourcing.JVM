@@ -38,21 +38,21 @@ Or, with a JDK, run the shop and the shopper from your local code, next to the s
 
 This task shows where one purchase leaves its traces, and what each tool shows of it.
 
-1. Open the shop at <http://localhost:8080/shop> and log in with any name. Note your customer id: it's in the address, `/shop/customers/<customer id>/products`.
+1. Open the shop at <http://localhost:8080/shop> and log in with any name.
 2. Add two products to the cart and check out.
 3. On the order page, click **Pay now** and pay on the sandbox page with the card `4242 4242 4242 4242`.
 4. Open the sandbox warehouse (**Developer tools** › **Sandbox warehouse: stock and packages**) and click **Send** for your order.
 5. Back on the order page, wait until it shows **Completed** with the carrier "Sandbox Express".
 
-Your order id is `<customer id>-1`. Now find the same purchase in each tool:
+On the order page, click **Order #1** under the title: it shows your order id and your customer id, each with a **Copy** button. The end of the order id, `<customer id>-1`, is in the names of all four streams of your purchase. [Finding a purchase](../README.md#finding-a-purchase) shows how to open each tool below, with screenshots. Now find the same purchase in each tool:
 
-- **Tempo** (Grafana › **Explore** › Tempo, **TraceQL**): `{ span.eventdriven.stream.name = "Order-<customer id>-1" }`. Which traces are there, and which request started each one? Where did your payment on the sandbox page and your **Send** end up?
-- **pgweb** (<http://localhost:8081>): the events of `ShoppingCart-<customer id>-1`, `Order-<customer id>-1`, `Payment-<customer id>-1` and `Shipment-<customer id>-1` in the table `messages`. Use the saved query "Events of one stream, with their metadata" under **Query** › **Template**: it shows the newest stream, and its first comment shows where to put in your stream id. In which order did the events get stored?
-- **Kafbat UI** (<http://localhost:8090>): your messages on the topics `shopping_carts-external`, `orders-internal`, `payments-requests`, `payments-responses`, `shipments-requests` and `shipments-responses`. Filter the messages by your order id. What do the headers carry?
-- **pgweb** again: your order in the views (the saved query "Views of one order", with your order's id `urn:ecommerce:order:<customer id>-1`) and the positions of the [store subscriptions](../README.md#store-subscription-and-checkpoint) in `processor_checkpoints` (the saved query "Subscription checkpoints").
-- **Grafana** › **Dashboards** › **Purchases**: what does it show of your purchase?
+- **Tempo:** open [Tempo][tempo] and run `{ span.eventdriven.stream.name = "Order-<customer id>-1" }` with your customer id. Which traces are there, and which request started each one? Where did your payment on the sandbox page and your **Send** end up?
+- **pgweb:** open [pgweb](http://localhost:8081) › **Query** › **Template** › "Events of one purchase". In its line that starts with `with`, replace `(select … limit 1)` with `(values ('<customer id>-1'))`, and press **Run Query**. Each row is one event of your cart, order, payment and shipment, from the table `messages`. In which order did the events get stored?
+- **Kafbat UI:** open [Kafbat UI](http://localhost:8090) › **Topics**. Your messages are on `shopping_carts-external`, `orders-internal`, `payments-requests`, `payments-responses`, `shipments-requests` and `shipments-responses`. Open a topic's **Messages**, type `<customer id>-1` in **Search**, and click **+** next to a message. What do the headers carry?
+- **pgweb** again: the saved query "Views of one order", with `(values ('urn:ecommerce:order:<customer id>-1'))` in its `with` line, shows your order in the views. "Subscription checkpoints" shows how far each [store subscription](../README.md#store-subscription-and-checkpoint) has read, from `processor_checkpoints`.
+- **Grafana:** the [Purchases](http://localhost:3000/d/purchases) dashboard. What does it show of your purchase?
 
-Then restart the workshop on RabbitMQ (`MESSAGING_BUS=rabbitmq WORKSHOP_SCENARIO=tools docker compose --profile workshop up`, or `./gradlew workshop -Pscenario=tools -Pbus=rabbitmq`) and buy again. The management UI at <http://localhost:15672> (user and password `guest`) shows the queues instead of the topics. Look for your messages there. What can't you see? On Kafka, the management UI has no queues.
+Then restart the workshop on RabbitMQ (`MESSAGING_BUS=rabbitmq WORKSHOP_SCENARIO=tools docker compose --profile workshop up`, or `./gradlew workshop -Pscenario=tools -Pbus=rabbitmq`) and buy again. The [RabbitMQ management UI](http://localhost:15672) (user and password `guest`) › **Queues and Streams** shows the queues instead of the topics. Look for your messages there. What can't you see? On Kafka, the management UI has no queues.
 
 <details>
 <summary>Hint</summary>
@@ -109,3 +109,5 @@ Agree in your group:
 ## Solution
 
 [SOLUTION.md](./SOLUTION.md)
+
+[tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D

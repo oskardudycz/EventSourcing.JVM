@@ -7,6 +7,7 @@ import com.microsoft.playwright.options.AriaRole;
 import io.eventdriven.testing.api.ApiE2ESpecification.TestStep;
 import io.eventdriven.testing.browser.BrowserE2ESpecification;
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -120,6 +121,25 @@ public class Customer {
 
     public TestStep waitsUntilTheOrderIs(String progress) {
         return shop.untilThePageShows(progress);
+    }
+
+    public TestStep opensTheIdsOfTheOrder() {
+        return shop.inBrowser(page -> page.getByText("Order #1").click());
+    }
+
+    public TestStep copies(String id) {
+        return shop.inBrowser(page -> {
+            page.context().grantPermissions(List.of("clipboard-read", "clipboard-write"));
+            page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Copy the " + id + " id"))
+                    .click();
+        });
+    }
+
+    public TestStep waitsForTheOrderPageToRefresh() {
+        return shop.inBrowser(page -> {
+            for (var refresh = 0; refresh < 2; refresh++)
+                page.waitForResponse(response -> response.url().endsWith(order()), () -> {});
+        });
     }
 
     public TestStep opensOrders() {

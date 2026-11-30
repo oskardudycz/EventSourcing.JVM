@@ -389,6 +389,27 @@ public class OrdersApiTests extends ApiE2ESpecification {
         }
 
         @Test
+        public void theOrderPageShowsTheCustomersOrdersAndPaymentsIdsToCopy() {
+            given(placedOrder)
+                    .when(orderPage(customerId, orderId))
+                    .then(expectResponse(
+                            OK,
+                            htmlContaining(
+                                    "data-copy=\"" + customerId + "\"",
+                                    "data-copy=\"" + orderId.value() + "\"",
+                                    "data-copy=\"" + paymentId.value() + "\"")));
+        }
+
+        @Test
+        public void theOrderPageShowsTheIdsOfTheOrderWhileItIsBeingPlaced() {
+            given().when(orderPage(customerId, orderId))
+                    .then(expectResponse(
+                            OK,
+                            htmlContaining(
+                                    "data-copy=\"" + customerId + "\"", "data-copy=\"" + orderId.value() + "\"")));
+        }
+
+        @Test
         public void theOrderPageOfACompletedOrderStopsChecking() {
             given(completedOrder)
                     .when(orderPage(customerId, orderId))

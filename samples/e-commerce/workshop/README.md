@@ -13,6 +13,7 @@ You then find out what happened: by hand in the browser tools, and with an AI ag
   - [What you need](#what-you-need)
   - [Start the workshop](#start-the-workshop)
   - [The browser tools](#the-browser-tools)
+  - [Finding a purchase](#finding-a-purchase)
   - [The agent and its MCP servers](#the-agent-and-its-mcp-servers)
   - [Named customers](#named-customers)
   - [Words we use](#words-we-use)
@@ -106,9 +107,84 @@ The first start pulls the images, which takes a few minutes. [HOWTO.md](../HOWTO
 | Springwolf UI | <http://localhost:8080/springwolf/asyncapi-ui.html> | The channels and messages, and **Publish** to send a message yourself |
 | EventCatalog | <http://localhost:3001> | Who sends and receives what, the teams, the flows and each module's language |
 | Grafana | <http://localhost:3000> | Traces in Tempo, metrics in Prometheus, logs in Loki, the dashboards and the alerts |
+| Tempo | [Grafana › Explore › Tempo][tempo] | Traces: search them with TraceQL, open one, read a span's attributes |
+| Loki | [Grafana › Explore › Loki][loki] | The shop's log lines |
+| Dashboards and alerts | [Purchases](http://localhost:3000/d/purchases), [Commands and event store](http://localhost:3000/d/eventdriven-internals), [Purchase flow](http://localhost:3000/d/purchase-flow), [alert rules](http://localhost:3000/alerting/list) | What the shop counts, and which alerts fire |
 | Kafbat UI | <http://localhost:8090> | Kafka topics, messages with their headers, consumer groups and their lag |
 | RabbitMQ management UI | <http://localhost:15672>, user `guest`, password `guest` | Queues, their depths, and their dead-letter queues |
 | pgweb | <http://localhost:8081> | The stored events, the views and the subscriptions' checkpoints, read-only, with saved queries under **Query** › **Template** |
+
+## Finding a purchase
+
+Most tasks start from one purchase. These steps take you from the order page to each tool.
+
+### The ids
+
+Open the order page: **Orders**, then the order. Click **Order #1** under the title: it opens the order's ids, each with a **Copy** button.
+
+![The order page with its ids open](../assets/howto/20-order-ids.png)
+
+- **Order:** `urn:ecommerce:order:<customer id>-1`. Its end, `<customer id>-1`, also names the purchase's four streams: `ShoppingCart-<customer id>-1`, `Order-<customer id>-1`, `Payment-<customer id>-1` and `Shipment-<customer id>-1`. A payment made again with **Retry payment** adds the attempt: `Payment-<customer id>-1-2`.
+- **Customer:** the id of the customer who bought. It's also in the shop's address after you log in.
+- **Payment:** the id of the order's current payment.
+
+For a named customer, the exercise gives the customer id, and the first order is `<customer id>-1`.
+
+### Traces: Tempo
+
+Open [Tempo][tempo]. It's Grafana's **Explore**, with Tempo and **TraceQL** already picked. Paste a query, put your id in it, and press **Run query** (or Shift+Enter).
+
+| To find | TraceQL |
+| --- | --- |
+| The traces of one order | `{ span.eventdriven.stream.name = "Order-<customer id>-1" }` |
+| Every trace of one customer | `{ span.customerId = "<customer id>" }` |
+| Every span of one flow | `{ span.messaging.message.correlation_id = "<correlation id>" }` |
+| The spans that handled one message | `{ span.messaging.message.id = "<message id>" }` |
+
+The result is a table of traces, newest first. Click a trace id to open the trace: a tree of spans, each with its duration. Click a span to see its attributes. The time picker at the top limits the search; the links in the exercises search the last 6 hours.
+
+![Tempo with a TraceQL query and the traces it found](../assets/workshop/tempo-search.png)
+
+### Stored events, views and checkpoints: pgweb
+
+[pgweb](http://localhost:8081) shows the event store's database, read-only. Every stored event is one row of the table `messages`:
+
+| Column | What it holds |
+| --- | --- |
+| `stream_id` | the stream, such as `Order-<customer id>-1` |
+| `stream_position` | the event's place in its stream, from 0 |
+| `global_position` | its place among all stored events |
+| `message_type` | the event's Java class, ending with its name, such as `OrderEvent$OrderPlaced` |
+| `message_data` | what the event says, as JSON |
+| `message_metadata` | its ids: `correlationId`, `causationId`, `customerId`, `traceId` and `spanId` |
+
+You don't need to write SQL. pgweb has saved queries: open the **Query** tab, click **Template**, and pick one. It fills the editor; press **Run Query**.
+
+![pgweb's saved queries under Template](../assets/workshop/pgweb-saved-queries.png)
+
+Each saved query shows the newest purchase, stream, flow or order. To see yours, change one part of it, as its first comment shows with an example:
+
+| Saved query | Shows | To see yours, replace |
+| --- | --- | --- |
+| Events of one purchase | the events of the cart, the order, its payments and the shipment, in the order they were stored | in the line that starts with `with`, the `(select … limit 1)` with `(values ('<customer id>-1'))` |
+| Events of one stream, with their metadata | the events of one stream | after `where stream_id =`, the `(select … limit 1)` with `'Order-<customer id>-1'` |
+| Events of one correlation id | the events of one flow | after `where message_metadata->>'correlationId' =`, the `(select … limit 1)` with `'<correlation id>'` |
+| Views of one order | the order's rows in the views `order_status`, `customer_order`, `pending_order` and `order_awaiting_payment` | in the line that starts with `with`, the `(select … limit 1)` with `(values ('urn:ecommerce:order:<customer id>-1'))` |
+| Subscription checkpoints | how far each [store subscription](#store-subscription-and-checkpoint) has read, next to the last position in the store | nothing |
+
+![The saved query "Events of one purchase" and its result](../assets/workshop/pgweb-purchase-events.png)
+
+To see all rows of a table, such as `subscription_dead_letters`, click it in the list on the left: pgweb opens it in **Rows**.
+
+### Messages: Kafbat UI and the RabbitMQ management UI
+
+On Kafka, open [Kafbat UI](http://localhost:8090) › **Topics**, click a topic, such as `payments-responses`, and open **Messages**. Type an id, such as the end of the order id, in **Search**. Click **+** next to a message to see its headers and its value. **Consumers** lists the queues, as consumer groups, with how far each is behind. The address of a topic's messages is `http://localhost:8090/ui/clusters/e-commerce/all-topics/<topic>/messages`.
+
+On RabbitMQ, open the [management UI](http://localhost:15672), user `guest`, password `guest` › **Queues and Streams**, and click a queue. **Get messages** shows the messages still in it; keep **Ack Mode** at **Nack message requeue true**, so they stay in the queue. RabbitMQ keeps no message it already delivered.
+
+### Logs: Loki
+
+Open [Loki][loki]. It's Grafana's **Explore**, with Loki and the query `{service_name="e-commerce"}`: every log line of the shop. To keep only the lines with some text, add a filter, such as `{service_name="e-commerce"} |= "order-statuses"`, and press **Run query**.
 
 ## The agent and its MCP servers
 
@@ -205,3 +281,6 @@ Messages where one only makes sense after the other: a deposit only after the ac
 ### Grouping key
 
 The value that keeps causally related messages together and in order, while different groups run in parallel, such as an order id: the message group id in SQS FIFO, the session in Azure Service Bus, the record key in Kafka. Grouping costs throughput: "A slow task in one group delays all subsequent tasks in that group." Read [Ordering, Grouping and Consistency in Messaging systems](https://event-driven.io/en/ordering-grouping-and-consistency/).
+
+[tempo]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%22%22%2C%22queryType%22%3A%22traceql%22%2C%22limit%22%3A20%2C%22tableType%22%3A%22traces%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
+[loki]: http://localhost:3000/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22query%22%3A%22%7Bservice_name%3D%5C%22e-commerce%5C%22%7D%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-6h%22%2C%22to%22%3A%22now%22%7D%7D%7D
