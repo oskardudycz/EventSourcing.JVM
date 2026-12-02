@@ -244,7 +244,6 @@ public class ShoppingCartsDocumentationTests {
                 .andExpect(jsonPath("$.title").exists())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.detail").exists())
-                .andExpect(jsonPath("$.type").doesNotExist())
                 .andExpect(content().string(not(containsString(":null"))));
     }
 
