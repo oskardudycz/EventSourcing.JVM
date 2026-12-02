@@ -1,48 +1,30 @@
 {
   "type": "object",
   "properties": {
-    "shoppingCartId": {
+    "type": {
       "type": "string",
-      "title": "Id"
+      "format": "uri"
     },
-    "customerId": {
-      "type": "string",
-      "format": "uuid"
+    "title": {
+      "type": "string"
     },
-    "lines": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "productId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "quantity": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "unitPrice": {
-            "type": "number",
-            "format": "double"
-          }
-        },
-        "title": "Line"
-      },
-      "title": "List"
-    },
-    "totalPrice": {
-      "type": "number",
-      "format": "double"
-    },
-    "checkedOut": {
-      "type": "boolean"
-    },
-    "version": {
+    "status": {
       "type": "integer",
-      "format": "int64"
+      "format": "int32"
+    },
+    "detail": {
+      "type": "string"
+    },
+    "instance": {
+      "type": "string",
+      "format": "uri"
+    },
+    "properties": {
+      "type": "object",
+      "additionalProperties": {},
+      "title": "Map"
     }
   },
-  "title": "Cart",
+  "title": "ProblemDetail",
   "isSchema": true
 }

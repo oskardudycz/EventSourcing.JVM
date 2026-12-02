@@ -15,6 +15,8 @@ import io.eventdriven.ecommerce.payments.Payment;
 import io.eventdriven.ecommerce.payments.PaymentFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.Duration;
@@ -26,6 +28,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -77,7 +81,11 @@ public class OrdersController {
                 @ApiResponse(
                         responseCode = "404",
                         description =
-                                "The customer has no such order yet. Right after a checkout, the order may still be on its way: ask again for a few seconds."),
+                                "The customer has no such order yet. Right after a checkout, the order may still be on its way: ask again for a few seconds.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class))),
                 @ApiResponse(
                         responseCode = "503",
                         description =
@@ -85,7 +93,11 @@ public class OrdersController {
                         headers =
                                 @Header(
                                         name = HttpHeaders.RETRY_AFTER,
-                                        description = "Seconds to wait before asking again"))
+                                        description = "Seconds to wait before asking again"),
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class)))
             })
     public ResponseEntity<OrderStatus> status(
             @PathVariable UUID customerId,
