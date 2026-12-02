@@ -58,7 +58,14 @@
             }
           },
           "400": {
-            "description": "The product or the quantity is invalid."
+            "description": "The product or the quantity is invalid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           }
         },
         "x-eventcatalog-message-type": "command"
@@ -123,19 +130,54 @@
             }
           },
           "400": {
-            "description": "If-Match holds no version."
+            "description": "If-Match holds no version.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           },
           "404": {
-            "description": "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds."
+            "description": "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           },
           "409": {
-            "description": "The cart doesn\u0027t hold that much of the product."
+            "description": "The cart doesn\u0027t hold that much of the product.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           },
           "412": {
-            "description": "The cart has changed since the version in If-Match. Read it again."
+            "description": "The cart has changed since the version in If-Match. Read it again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           },
           "428": {
-            "description": "If-Match is missing or is *."
+            "description": "If-Match is missing or is *.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           }
         },
         "x-eventcatalog-message-type": "command"
@@ -193,9 +235,9 @@
           "400": {
             "description": "If-Match holds no version.",
             "content": {
-              "*/*": {
+              "application/problem+json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProblemDetail"
                 }
               }
             }
@@ -203,9 +245,9 @@
           "404": {
             "description": "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds.",
             "content": {
-              "*/*": {
+              "application/problem+json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProblemDetail"
                 }
               }
             }
@@ -222,9 +264,9 @@
               }
             },
             "content": {
-              "*/*": {
+              "application/problem+json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProblemDetail"
                 }
               }
             }
@@ -232,9 +274,9 @@
           "412": {
             "description": "The cart has changed since the version in If-Match. Read it again.",
             "content": {
-              "*/*": {
+              "application/problem+json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProblemDetail"
                 }
               }
             }
@@ -242,9 +284,9 @@
           "428": {
             "description": "If-Match is missing or is *.",
             "content": {
-              "*/*": {
+              "application/problem+json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProblemDetail"
                 }
               }
             }
@@ -314,9 +356,9 @@
           "404": {
             "description": "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds.",
             "content": {
-              "*/*": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Cart"
+                  "$ref": "#/components/schemas/ProblemDetail"
                 }
               }
             }
@@ -328,6 +370,35 @@
   },
   "components": {
     "schemas": {
+      "ProblemDetail": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri"
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": {},
+            "title": "Map"
+          }
+        },
+        "title": "ProblemDetail"
+      },
       "AddProductItemRequest": {
         "type": "object",
         "properties": {

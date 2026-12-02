@@ -12,6 +12,8 @@ import io.eventdriven.ecommerce.shoppingcarts.productitems.ProductItem;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.net.URI;
@@ -24,6 +26,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ETag;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -68,7 +71,11 @@ public class ShoppingCartsController {
                 @ApiResponse(
                         responseCode = "404",
                         description =
-                                "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds.")
+                                "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class)))
             })
     public ResponseEntity<Cart> get(
             @PathVariable UUID customerId,
@@ -89,7 +96,13 @@ public class ShoppingCartsController {
                         description = "Added.",
                         headers =
                                 @Header(name = HttpHeaders.ETAG, description = "The cart's version, such as W/\"2\"")),
-                @ApiResponse(responseCode = "400", description = "The product or the quantity is invalid.")
+                @ApiResponse(
+                        responseCode = "400",
+                        description = "The product or the quantity is invalid.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class)))
             })
     public ResponseEntity<Void> addProductItem(
             @PathVariable UUID customerId, @RequestBody AddProductItemRequest request) {
@@ -108,16 +121,42 @@ public class ShoppingCartsController {
                         description = "Removed.",
                         headers =
                                 @Header(name = HttpHeaders.ETAG, description = "The cart's version, such as W/\"2\"")),
-                @ApiResponse(responseCode = "400", description = "If-Match holds no version."),
+                @ApiResponse(
+                        responseCode = "400",
+                        description = "If-Match holds no version.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class))),
                 @ApiResponse(
                         responseCode = "404",
                         description =
-                                "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds."),
-                @ApiResponse(responseCode = "409", description = "The cart doesn't hold that much of the product."),
+                                "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class))),
+                @ApiResponse(
+                        responseCode = "409",
+                        description = "The cart doesn't hold that much of the product.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class))),
                 @ApiResponse(
                         responseCode = "412",
-                        description = "The cart has changed since the version in If-Match. Read it again."),
-                @ApiResponse(responseCode = "428", description = "If-Match is missing or is *.")
+                        description = "The cart has changed since the version in If-Match. Read it again.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class))),
+                @ApiResponse(
+                        responseCode = "428",
+                        description = "If-Match is missing or is *.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class)))
             })
     public ResponseEntity<Void> removeProductItem(
             @PathVariable UUID customerId,
@@ -141,20 +180,43 @@ public class ShoppingCartsController {
                         description =
                                 "Accepted. The orders module places the order, and the Location header points to its status.",
                         headers = @Header(name = HttpHeaders.LOCATION, description = "The order's status")),
-                @ApiResponse(responseCode = "400", description = "If-Match holds no version."),
+                @ApiResponse(
+                        responseCode = "400",
+                        description = "If-Match holds no version.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class))),
                 @ApiResponse(
                         responseCode = "404",
                         description =
-                                "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds."),
+                                "The customer has no open cart yet. Right after the first product is added, the cart may still be on its way: ask again for a few seconds.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class))),
                 @ApiResponse(
                         responseCode = "409",
                         description = "Prices changed. Read the cart and check out again with its new version.",
-                        headers =
-                                @Header(name = HttpHeaders.ETAG, description = "The cart's version, such as W/\"2\"")),
+                        headers = @Header(name = HttpHeaders.ETAG, description = "The cart's version, such as W/\"2\""),
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class))),
                 @ApiResponse(
                         responseCode = "412",
-                        description = "The cart has changed since the version in If-Match. Read it again."),
-                @ApiResponse(responseCode = "428", description = "If-Match is missing or is *.")
+                        description = "The cart has changed since the version in If-Match. Read it again.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class))),
+                @ApiResponse(
+                        responseCode = "428",
+                        description = "If-Match is missing or is *.",
+                        content =
+                                @Content(
+                                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                                        schema = @Schema(implementation = ProblemDetail.class)))
             })
     public ResponseEntity<?> checkOut(
             @PathVariable UUID customerId,
