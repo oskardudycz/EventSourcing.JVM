@@ -2,6 +2,7 @@ package io.eventdriven.ecommerce.shoppingcarts.external;
 
 import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartCommand.*;
 import static io.eventdriven.testing.projections.ProjectionsDatabase.H2;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.eventdriven.core.messaging.MessageChannel;
@@ -55,5 +56,21 @@ public class ShoppingCartExternalEventForwarderTests {
 
         published.shouldReceiveMessages(new ShoppingCartExternalEvent.ShoppingCartCheckedOut(
                 shoppingCartId, customerId, new PricedProductItem[] {pricedShoes}, 25, now));
+    }
+
+    @Test
+    public void redeliveredEventIsAppliedOnlyOnceToTheSummary() {
+        var summaries = new ShoppingCartSummaries(H2.bean(ShoppingCartSummaryRepository.class));
+        MessageEnvelope<Object> added = new MessageEnvelope<>(
+                new ShoppingCartEvent.ProductItemAddedToShoppingCart(shoppingCartId, customerId, pricedShoes, now),
+                Metadata.at(ShoppingCartFacade.mapToStreamId(shoppingCartId), 0));
+        summaries.handle(added);
+
+        summaries.handle(added);
+
+        var summary = summaries.get(shoppingCartId).orElseThrow();
+        assertThat(summary.getProductItems()).usingRecursiveComparison().isEqualTo(new PricedProductItem[] {pricedShoes
+        });
+        assertThat(summary.getTotalPrice()).isEqualTo(25);
     }
 }

@@ -1,149 +1,107 @@
 package io.eventdriven.ecommerce.shoppingcarts.external;
 
 import static io.eventdriven.ecommerce.shoppingcarts.ShoppingCartEvent.*;
-import static org.assertj.core.api.Assertions.assertThat;
 
-import io.eventdriven.core.messaging.MessageEnvelope;
+import io.eventdriven.core.eventstore.ExpectedStreamVersion;
+import io.eventdriven.ecommerce.OutsideWorld;
+import io.eventdriven.ecommerce.Time;
 import io.eventdriven.ecommerce.shoppingcarts.ShoppingCart;
 import io.eventdriven.ecommerce.shoppingcarts.ShoppingCartEvent;
 import io.eventdriven.ecommerce.shoppingcarts.ShoppingCartFacade;
 import io.eventdriven.ecommerce.shoppingcarts.productitems.PricedProductItem;
 import io.eventdriven.ecommerce.shoppingcarts.productitems.ProductItem;
-import io.eventdriven.testing.messaging.Metadata;
-import io.eventdriven.testing.projections.ProjectionsDatabase;
-import java.time.OffsetDateTime;
+import io.eventdriven.testing.api.ApiE2ESpecification;
+import io.eventdriven.testing.eventstore.RecordedEventsConfiguration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedClass;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
 
-@ParameterizedClass
-@EnumSource(ProjectionsDatabase.class)
-public class ShoppingCartSummariesTests {
+@ActiveProfiles("in-memory")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import({OutsideWorld.class, RecordedEventsConfiguration.class})
+public class ShoppingCartSummariesTests extends ApiE2ESpecification {
     private static final double unitPrice = 12.5;
 
+    @Autowired
+    private Time time;
+
     private final UUID customerId = UUID.randomUUID();
-    private final ShoppingCart.Id shoppingCartId = ShoppingCart.Id.of(customerId, 1);
-    private final String streamId = ShoppingCartFacade.mapToStreamId(shoppingCartId);
+    private final ShoppingCart.Id cartId = ShoppingCart.Id.of(customerId, 1);
     private final ProductItem shoes = new ProductItem(UUID.randomUUID(), 2);
     private final ProductItem shirt = new ProductItem(UUID.randomUUID(), 3);
     private final PricedProductItem pricedShoes = new PricedProductItem(shoes, unitPrice);
     private final PricedProductItem pricedShirt = new PricedProductItem(shirt, unitPrice);
-    private final OffsetDateTime now = OffsetDateTime.now();
 
-    private final ShoppingCartSummaries summaries;
-    private long nextPosition = 0;
-
-    ShoppingCartSummariesTests(ProjectionsDatabase database) {
-        summaries = new ShoppingCartSummaries(database.bean(ShoppingCartSummaryRepository.class));
+    @Test
+    public void checkingOutTheFirstProductPublishesTheCustomersSummary() {
+        given(cart(added(pricedShoes)))
+                .when(cart(checkedOut()))
+                .then(expectPublished(summary(new PricedProductItem[] {pricedShoes}, 25)));
     }
 
     @Test
-    public void theFirstProductStoresTheSummaryOfTheCustomer() {
-        publish(added(pricedShoes));
-
-        var summary = summary();
-
-        assertThat(summary.getCustomerId()).isEqualTo(customerId);
-        assertThat(summary.getProductItems()).usingRecursiveComparison().isEqualTo(new PricedProductItem[] {pricedShoes
-        });
-        assertThat(summary.getTotalPrice()).isEqualTo(25);
+    public void checkingOutTwoProductsSumsTheirPrices() {
+        given(cart(added(pricedShoes), added(pricedShirt)))
+                .when(cart(checkedOut()))
+                .then(expectPublished(summary(new PricedProductItem[] {pricedShoes, pricedShirt}, 62.5)));
     }
 
     @Test
-    public void addingProductItemsSumsTheirPrices() {
-        publish(added(pricedShoes), added(pricedShirt));
-
-        var summary = summary();
-
-        assertThat(summary.getProductItems())
-                .usingRecursiveComparison()
-                .isEqualTo(new PricedProductItem[] {pricedShoes, pricedShirt});
-        assertThat(summary.getTotalPrice()).isEqualTo(62.5);
+    public void checkingOutTheSameProductAddedTwiceMergesItsQuantities() {
+        given(cart(added(pricedShoes), added(pricedShoes)))
+                .when(cart(checkedOut()))
+                .then(expectPublished(summary(
+                        new PricedProductItem[] {new PricedProductItem(new ProductItem(shoes.productId(), 4), unitPrice)
+                        },
+                        50)));
     }
 
     @Test
-    public void addingTheSameProductTwiceMergesQuantities() {
-        publish(added(pricedShoes), added(pricedShoes));
-
-        var summary = summary();
-
-        assertThat(summary.getProductItems()).usingRecursiveComparison().isEqualTo(new PricedProductItem[] {
-            new PricedProductItem(new ProductItem(shoes.productId(), 4), unitPrice)
-        });
-        assertThat(summary.getTotalPrice()).isEqualTo(50);
+    public void checkingOutAfterARemovedProductSubtractsItsPrice() {
+        given(cart(
+                        added(pricedShoes),
+                        added(pricedShirt),
+                        new ProductItemRemovedFromShoppingCart(cartId, pricedShoes, time.now())))
+                .when(cart(checkedOut()))
+                .then(expectPublished(summary(new PricedProductItem[] {pricedShirt}, 37.5)));
     }
 
     @Test
-    public void removingProductItemSubtractsItsPrice() {
-        publish(
-                added(pricedShoes),
-                added(pricedShirt),
-                new ProductItemRemovedFromShoppingCart(shoppingCartId, pricedShoes, now));
-
-        var summary = summary();
-
-        assertThat(summary.getProductItems()).usingRecursiveComparison().isEqualTo(new PricedProductItem[] {pricedShirt
-        });
-        assertThat(summary.getTotalPrice()).isEqualTo(37.5);
+    public void checkingOutAfterAPriceChangeUsesTheNewPriceInTheTotal() {
+        given(cart(
+                        added(pricedShoes),
+                        added(pricedShirt),
+                        new ProductItemPriceChanged(cartId, shoes.productId(), unitPrice, 15, time.now())))
+                .when(cart(checkedOut()))
+                .then(expectPublished(
+                        summary(new PricedProductItem[] {new PricedProductItem(shoes, 15), pricedShirt}, 67.5)));
     }
 
-    @Test
-    public void aPriceChangeUpdatesTheLineAndTheTotal() {
-        publish(
-                added(pricedShoes),
-                added(pricedShirt),
-                new ProductItemPriceChanged(shoppingCartId, shoes.productId(), unitPrice, 15, now));
-
-        var summary = summary();
-
-        assertThat(summary.getProductItems())
-                .usingRecursiveComparison()
-                .isEqualTo(new PricedProductItem[] {new PricedProductItem(shoes, 15), pricedShirt});
-        assertThat(summary.getTotalPrice()).isEqualTo(67.5);
-    }
-
-    @Test
-    public void checkingOutKeepsTheSummaryAndReachesItsPosition() {
-        publish(added(pricedShoes), new ShoppingCartCheckedOut(shoppingCartId, now));
-
-        var summary = summary();
-
-        assertThat(summary.getCustomerId()).isEqualTo(customerId);
-        assertThat(summary.getProductItems()).usingRecursiveComparison().isEqualTo(new PricedProductItem[] {pricedShoes
-        });
-        assertThat(summary.getTotalPrice()).isEqualTo(25);
-        assertThat(summary.getVersion()).isEqualTo(1);
-    }
-
-    @Test
-    public void redeliveredEventIsAppliedOnlyOnce() {
-        publish(added(pricedShoes));
-
-        republishAt(0, added(pricedShoes));
-
-        var summary = summary();
-
-        assertThat(summary.getProductItems()).usingRecursiveComparison().isEqualTo(new PricedProductItem[] {pricedShoes
-        });
-        assertThat(summary.getTotalPrice()).isEqualTo(25);
+    private TestStep cart(ShoppingCartEvent... events) {
+        return (TestAction) () -> eventStore.append(
+                ShoppingCartFacade.mapToStreamId(cartId), ExpectedStreamVersion.any(), (Object[]) events);
     }
 
     private ProductItemAddedToShoppingCart added(PricedProductItem productItem) {
-        return new ProductItemAddedToShoppingCart(shoppingCartId, customerId, productItem, now);
+        return new ProductItemAddedToShoppingCart(cartId, customerId, productItem, time.now());
     }
 
-    private void publish(ShoppingCartEvent... events) {
-        for (var event : events) {
-            republishAt(nextPosition++, event);
-        }
+    private ShoppingCartCheckedOut checkedOut() {
+        return new ShoppingCartCheckedOut(cartId, time.now());
     }
 
-    private void republishAt(long position, ShoppingCartEvent event) {
-        summaries.handle(new MessageEnvelope<>(event, Metadata.at(streamId, position)));
+    private ShoppingCartExternalEvent.ShoppingCartCheckedOut summary(
+            PricedProductItem[] productItems, double totalPrice) {
+        return new ShoppingCartExternalEvent.ShoppingCartCheckedOut(
+                cartId, customerId, productItems, totalPrice, time.now());
     }
 
-    private ShoppingCartSummary summary() {
-        return summaries.get(shoppingCartId).orElseThrow();
+    @Override
+    protected boolean isAbout(Object message) {
+        return (message instanceof ShoppingCartExternalEvent || message instanceof ShoppingCartEvent)
+                && message.toString().contains(customerId.toString());
     }
 }

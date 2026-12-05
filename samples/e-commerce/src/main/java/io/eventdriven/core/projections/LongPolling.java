@@ -2,9 +2,10 @@ package io.eventdriven.core.projections;
 
 import java.time.Duration;
 import java.util.Optional;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
 
 /**
  * Reads a view that may not have caught up yet with a write the caller just made. It reads again with a growing,
@@ -26,25 +27,36 @@ public final class LongPolling {
      * Reads until the view has a document that is ready, or the deadline passes. Then it returns the last document it
      * read, ready or not, so the caller can tell a view that is behind from a document that doesn't exist.
      */
+    @SuppressWarnings("unchecked")
     public static <Document> Optional<Document> retryUntil(
             Supplier<Optional<Document>> find, Predicate<Document> isReady, Duration deadline) {
         var giveUpAt = System.nanoTime() + deadline.toNanos();
+        var reads = new RetryTemplate(RetryPolicy.builder()
+                .predicate(failure -> failure instanceof NotReady && System.nanoTime() < giveUpAt)
+                .maxRetries(Long.MAX_VALUE)
+                .delay(DELAY)
+                .multiplier(2)
+                .maxDelay(MAX_DELAY)
+                .jitter(DELAY)
+                .build());
 
-        for (var attempt = 0; ; attempt++) {
-            var found = find.get();
-            var remaining = giveUpAt - System.nanoTime();
-
-            if (found.filter(isReady).isPresent() || remaining <= 0) return found;
-
-            var delay = Math.min(DELAY.toNanos() << Math.min(attempt, 10), MAX_DELAY.toNanos())
-                    + ThreadLocalRandom.current().nextLong(DELAY.toNanos());
-
-            try {
-                Thread.sleep(Duration.ofNanos(Math.min(delay, remaining)));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+        try {
+            return reads.invoke(() -> {
+                var found = find.get();
+                if (found.filter(isReady).isEmpty()) throw new NotReady(found);
                 return found;
-            }
+            });
+        } catch (NotReady notReady) {
+            return (Optional<Document>) notReady.found;
+        }
+    }
+
+    private static final class NotReady extends RuntimeException {
+        private final Optional<?> found;
+
+        NotReady(Optional<?> found) {
+            super(null, null, false, false);
+            this.found = found;
         }
     }
 }
