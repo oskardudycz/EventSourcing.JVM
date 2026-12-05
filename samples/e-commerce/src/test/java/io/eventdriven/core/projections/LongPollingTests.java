@@ -5,10 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 public class LongPollingTests {
     private final AtomicInteger reads = new AtomicInteger();
+
+    @BeforeAll
+    static void loadRetryTemplateBeforeTimingIt() {
+        LongPolling.retryIfNotFound(Optional::empty, Duration.ofMillis(50));
+    }
 
     @Test
     public void aViewThatHasTheDocumentAnswersAtOnce() {
