@@ -7,6 +7,7 @@ import static org.springframework.http.HttpStatus.*;
 import io.eventdriven.ecommerce.OutsideWorld;
 import io.eventdriven.ecommerce.Time;
 import io.eventdriven.ecommerce.shop.DemoProducts;
+import io.eventdriven.ecommerce.shop.ShopVisitor;
 import io.eventdriven.ecommerce.shoppingcarts.external.ShoppingCartExternalEvent;
 import io.eventdriven.ecommerce.shoppingcarts.external.ShoppingCartExternalEvent.ShoppingCartCheckedOut;
 import io.eventdriven.ecommerce.shoppingcarts.pricing.ChangeablePrices;
@@ -363,6 +364,30 @@ public class ShoppingCartsApiTests extends ApiE2ESpecification {
             given(addToCartOnPage(customerId, tShirt.id(), 1), prices.priceOf(tShirt.id(), 60))
                     .when(checkOutOnPage(customerId, 0))
                     .then(expectResponse(FOUND, redirectsTo(cart)));
+        }
+
+        @Test
+        public void checkingOutAfterAPriceChangeAsksToCheckTheNewPrices() {
+            var customer = new ShopVisitor(restTestClient);
+
+            given(
+                            prices.priceOf(shoes, 50),
+                            customer.logsInAs("Marty McFly"),
+                            customer.addsToCart(shoes),
+                            prices.priceOf(shoes, 60),
+                            customer.checksOutOnTheCartPage(0))
+                    .when(customer.opensTheCartPage())
+                    .then(expectResponse(
+                            OK, htmlContaining("Some prices have changed. Check the new prices and check out again.")));
+        }
+
+        @Test
+        public void checkingOutAChangedCartAsksToCheckTheCart() {
+            var customer = new ShopVisitor(restTestClient);
+
+            given(customer.logsInAs("Marty McFly"), customer.addsToCart(shoes), customer.checksOutOnTheCartPage(5))
+                    .when(customer.opensTheCartPage())
+                    .then(expectResponse(OK, htmlContaining("Your cart has changed. Check it and try again.")));
         }
     }
 
