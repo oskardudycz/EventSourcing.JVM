@@ -23,17 +23,17 @@ public class ShopPagesTests extends ApiE2ESpecification {
     @Nested
     public class LoggingIn {
         @Test
-        public void aVisitorWhoIsNotLoggedInIsSentToTheLogin() {
+        public void openingTheShopWithoutLoggingIn_redirectsToTheLogin() {
             given().when(openShop()).then(expectResponse(FOUND, redirectsTo("/shop/login")));
         }
 
         @Test
-        public void theLoginPageAsksForTheCustomersName() {
+        public void openingTheLoginPage_asksForTheCustomersName() {
             given().when(loginPage()).then(expectResponse(OK, htmlContaining("Your name", "Log in")));
         }
 
         @Test
-        public void loggingInOpensTheProductsPageAndRemembersTheCustomer() {
+        public void loggingIn_opensTheProductsPageAndRemembersTheCustomer() {
             given().when(logIn(marty))
                     .then(expectResponse(
                             FOUND,
@@ -45,7 +45,7 @@ public class ShopPagesTests extends ApiE2ESpecification {
         }
 
         @Test
-        public void loggingInTwiceUnderOneNameGivesTwoCustomers() {
+        public void loggingInTwiceUnderOneName_givesTwoCustomers() {
             var firstBrowser = new ShopVisitor(restTestClient);
             var secondBrowser = new ShopVisitor(restTestClient);
 
@@ -60,7 +60,7 @@ public class ShopPagesTests extends ApiE2ESpecification {
         }
 
         @Test
-        public void aCustomerComingBackInTheSameBrowserKeepsTheirId() {
+        public void comingBackInTheSameBrowser_keepsTheCustomerId() {
             var chloe = new ShopVisitor(restTestClient);
 
             given(chloe.logsInAs("Chloe"))
@@ -73,7 +73,7 @@ public class ShopPagesTests extends ApiE2ESpecification {
         }
 
         @Test
-        public void aCustomerComingBackFindsTheirCart() {
+        public void comingBack_keepsTheCustomersCart() {
             var chloe = new ShopVisitor(restTestClient);
 
             given(
@@ -85,17 +85,17 @@ public class ShopPagesTests extends ApiE2ESpecification {
         }
 
         @Test
-        public void theLoginCookieOutlivesTheBrowserSession() {
+        public void loggingIn_remembersTheCustomerBeyondTheBrowserSession() {
             given().when(logIn(marty)).then(expectResponse(FOUND, settingCookie("customer=", "Max-Age=2592000")));
         }
 
         @Test
-        public void aCookieWithoutACustomerIdSendsTheVisitorToTheLogin() {
+        public void openingTheShopWithACookieWithoutACustomerId_redirectsToTheLogin() {
             given().when(openShopWithCookie("Marty")).then(expectResponse(FOUND, redirectsTo("/shop/login")));
         }
 
         @Test
-        public void aCookieWhoseCustomerIdIsNotAnIdSendsTheVisitorToTheLogin() {
+        public void openingTheShopWithACookieWhoseCustomerIdIsNotAnId_redirectsToTheLogin() {
             given().when(openShopWithCookie("Marty:McFly")).then(expectResponse(FOUND, redirectsTo("/shop/login")));
         }
     }
@@ -103,7 +103,7 @@ public class ShopPagesTests extends ApiE2ESpecification {
     @Nested
     public class Header {
         @Test
-        public void theHeaderShowsWhoIsLoggedInAndHowToLogOut() {
+        public void openingAShopPage_showsWhoIsLoggedInAndHowToLogOut() {
             var customer = new ShopVisitor(restTestClient);
 
             given(customer.logsInAs(marty))
@@ -112,7 +112,7 @@ public class ShopPagesTests extends ApiE2ESpecification {
         }
 
         @Test
-        public void theHeaderLinksTheOrdersAndTheDeveloperTools() {
+        public void openingAShopPage_linksTheOrdersAndTheDeveloperTools() {
             var customer = new ShopVisitor(restTestClient);
 
             given(customer.logsInAs(marty))
@@ -135,7 +135,7 @@ public class ShopPagesTests extends ApiE2ESpecification {
     @Nested
     public class LoggingOut {
         @Test
-        public void loggingOutForgetsTheCustomerAndReturnsToTheLogin() {
+        public void loggingOut_forgetsTheCustomerAndReturnsToTheLogin() {
             given().when(logOut())
                     .then(expectResponse(
                             FOUND,
