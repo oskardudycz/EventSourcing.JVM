@@ -312,7 +312,7 @@ public class ShoppingCartsApiTests extends ApiE2ESpecification {
         private final String cart = "/shop/customers/%s/cart".formatted(customerId);
 
         @Test
-        public void theProductsPageOffersEveryDemoProduct() {
+        public void openingTheProductsPage_offersEveryDemoProduct() {
             given().when(productsPage(customerId))
                     .then(expectResponse(
                             OK,
@@ -321,38 +321,38 @@ public class ShoppingCartsApiTests extends ApiE2ESpecification {
         }
 
         @Test
-        public void anEmptyCartSaysSo() {
+        public void openingAnEmptyCart_saysItIsEmpty() {
             given().when(cartPage(customerId)).then(expectResponse(OK, htmlContaining("Your cart is empty")));
         }
 
         @Test
-        public void addingAProductOnTheProductsPageOpensTheCart() {
+        public void addingAProductOnTheProductsPage_opensTheCart() {
             given().when(addToCartOnPage(customerId, tShirt.id(), 1)).then(expectResponse(FOUND, redirectsTo(cart)));
         }
 
         @Test
-        public void theCartPageListsTheAddedProductAndOffersCheckout() {
+        public void openingTheCartAfterAddingAProduct_listsItAndOffersCheckout() {
             given(addToCartOnPage(customerId, tShirt.id(), 1))
                     .when(cartPage(customerId))
                     .then(expectResponse(OK, htmlContaining(tShirt.name(), "Check out")));
         }
 
         @Test
-        public void removingAProductOnTheCartPageReturnsToTheCart() {
+        public void removingAProductOnTheCartPage_returnsToTheCart() {
             given(addToCartOnPage(customerId, tShirt.id(), 1))
                     .when(removeFromCartOnPage(customerId, tShirt.id(), 1, 0))
                     .then(expectResponse(FOUND, redirectsTo(cart)));
         }
 
         @Test
-        public void removingTheLastProductEmptiesTheCart() {
+        public void removingTheLastProduct_emptiesTheCart() {
             given(addToCartOnPage(customerId, tShirt.id(), 1), removeFromCartOnPage(customerId, tShirt.id(), 1, 0))
                     .when(cartPage(customerId))
                     .then(expectResponse(OK, htmlContaining("Your cart is empty")));
         }
 
         @Test
-        public void checkingOutOnTheCartPageOpensTheOrderPage() {
+        public void checkingOutOnTheCartPage_opensTheOrderPage() {
             given(addToCartOnPage(customerId, tShirt.id(), 1))
                     .when(checkOutOnPage(customerId, 0))
                     .then(expectResponse(
@@ -360,14 +360,14 @@ public class ShoppingCartsApiTests extends ApiE2ESpecification {
         }
 
         @Test
-        public void checkingOutAfterAPriceChangeReturnsToTheCart() {
+        public void checkingOutAfterAPriceChange_returnsToTheCart() {
             given(addToCartOnPage(customerId, tShirt.id(), 1), prices.priceOf(tShirt.id(), 60))
                     .when(checkOutOnPage(customerId, 0))
                     .then(expectResponse(FOUND, redirectsTo(cart)));
         }
 
         @Test
-        public void checkingOutAfterAPriceChangeAsksToCheckTheNewPrices() {
+        public void checkingOutAfterAPriceChange_asksToCheckTheNewPrices() {
             var customer = new ShopVisitor(restTestClient);
 
             given(
@@ -382,7 +382,7 @@ public class ShoppingCartsApiTests extends ApiE2ESpecification {
         }
 
         @Test
-        public void checkingOutAChangedCartAsksToCheckTheCart() {
+        public void checkingOutAChangedCart_asksToCheckTheCart() {
             var customer = new ShopVisitor(restTestClient);
 
             given(customer.logsInAs("Marty McFly"), customer.addsToCart(shoes), customer.checksOutOnTheCartPage(5))
